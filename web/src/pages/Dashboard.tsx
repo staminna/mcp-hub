@@ -3,7 +3,7 @@ import { api, launchLine, serverTargets, type McpServer, type TargetInfo } from 
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
-import { Empty, Lamp, Loading, PageHeader, Spinner, type Health } from "../components/ui.tsx";
+import { ConfirmButton, Empty, Lamp, Loading, PageHeader, Spinner, type Health } from "../components/ui.tsx";
 
 export function Dashboard() {
   const toast = useToast();
@@ -41,6 +41,20 @@ export function Dashboard() {
       toast.success(updated.disabled ? "Disabled" : "Enabled", `${s.name}. Run a sync to apply it to your editors.`);
     } catch (err) {
       toast.error("Couldn't change the server", (err as Error).message);
+    } finally {
+      setBusy((b) => ({ ...b, [s.id]: false }));
+    }
+  };
+
+  // Hub only: sync never removes a server from an editor, so each editor keeps its copy
+  const remove = async (s: McpServer) => {
+    setBusy((b) => ({ ...b, [s.id]: true }));
+    try {
+      await api.deleteServer(s.id);
+      servers.setData((l) => l && l.filter((x) => x.id !== s.id));
+      toast.success("Removed from the hub", `${s.name}. Editor configs keep their copy until you remove it there.`);
+    } catch (err) {
+      toast.error("Couldn't remove", (err as Error).message);
     } finally {
       setBusy((b) => ({ ...b, [s.id]: false }));
     }
@@ -100,6 +114,7 @@ export function Dashboard() {
                   ))}
                   <th className="col-health">Health</th>
                   <th className="col-on">On</th>
+                  <th className="col-remove" aria-label="Remove" />
                 </tr>
               </thead>
               <tbody>
@@ -137,6 +152,12 @@ export function Dashboard() {
                           className="switch" onClick={() => toggle(s)} disabled={busy[s.id]}>
                           <span />
                         </button>
+                      </td>
+                      <td className="col-remove">
+                        <ConfirmButton className="btn btn-danger btn-sm" label={`Remove ${s.name}`} confirmLabel="Remove from hub"
+                          onConfirm={() => remove(s)} disabled={busy[s.id]}>
+                          Remove
+                        </ConfirmButton>
                       </td>
                     </tr>
                   );

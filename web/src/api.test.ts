@@ -18,7 +18,13 @@ describe("api client", () => {
     expect((await api.syncTarget("cursor")).target).toBe("cursor");
     expect(await api.syncAll()).toHaveLength(2);
     expect((await api.diff()).targets).toHaveLength(2);
-    expect(await api.discoverNpm("a b")).toHaveLength(1);
+    expect((await api.discoverNpm("a b")).results).toHaveLength(1);
+    expect((await api.discoverNpm("a b", 2)).results).toHaveLength(0);
+    expect((await api.discoverOfficial("wea ther")).results).toHaveLength(0);
+    expect((await api.discoverOfficial("", "0")).results).toHaveLength(1);
+    expect(await api.skillRepos()).toHaveLength(2);
+    expect(await api.repoSkills("acme/skills")).toHaveLength(3);
+    expect(await api.installSkill("acme/skills", "pdf")).toEqual({ id: "pdf", path: "~/.claude/skills/pdf", files: 12 });
     expect(await api.discoverRunning()).toHaveLength(1);
     expect(await api.discoverRegistry()).toHaveLength(1);
     expect((await api.importFrom("cursor")).logs).toHaveLength(2);
@@ -33,7 +39,15 @@ describe("api client", () => {
     expect(getCall[1].headers).toBeUndefined();
     expect(getCall[1].body).toBeUndefined();
     const npmCall = (fetch as ReturnType<typeof vi.fn>).mock.calls.find((c) => String(c[0]).includes("npm"))!;
-    expect(String(npmCall[0])).toBe("/api/discover/npm?q=a%20b");
+    expect(String(npmCall[0])).toBe("/api/discover/npm?q=a%20b&page=1");
+    expect(st.calls.filter((c) => c.path.startsWith("/api/discover/") && c.query).map((c) => c.path + c.query)).toEqual([
+      "/api/discover/npm?q=a%20b&page=1",
+      "/api/discover/npm?q=a%20b&page=2",
+      "/api/discover/official?q=wea%20ther",
+      "/api/discover/official?q=&cursor=0",
+    ]);
+    expect(st.calls.find((c) => c.path === "/api/skill-repos/skills")!.query).toBe("?repo=acme%2Fskills");
+    expect(st.calls.find((c) => c.path === "/api/skill-repos/install")!.body).toEqual({ repo: "acme/skills", id: "pdf" });
   });
 
   it("uses the JSON error message when the server sends one", async () => {

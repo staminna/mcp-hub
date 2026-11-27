@@ -6,6 +6,7 @@ import { Targets } from "./pages/Targets.tsx";
 import { Diff } from "./pages/Diff.tsx";
 import { Import } from "./pages/Import.tsx";
 import { Discover } from "./pages/Discover.tsx";
+import { FindSkills } from "./pages/FindSkills.tsx";
 import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
 import { Empty } from "./components/ui.tsx";
@@ -21,6 +22,7 @@ const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["vi
   null,
   { view: "import", label: "Import", hash: "#/import" },
   { view: "discover", label: "Find servers", hash: "#/discover" },
+  { view: "find-skills", label: "Find skills", hash: "#/find-skills" },
 ];
 
 function Page({ route }: { route: Route }) {
@@ -32,6 +34,7 @@ function Page({ route }: { route: Route }) {
     case "diff": return <Diff />;
     case "import": return <Import />;
     case "discover": return <Discover />;
+    case "find-skills": return <FindSkills />;
     case "skills": return <MarkdownBrowser key="skills" kind="skills" />;
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;

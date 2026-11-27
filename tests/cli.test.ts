@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
   serve: vi.fn(async () => ({})),
   ssh: vi.fn(async (): Promise<string> => "ssh ok"),
   k8s: vi.fn(async (): Promise<string> => "k8s ok"),
-  npm: vi.fn(async () => [] as unknown[]),
+  npm: vi.fn(async () => ({ results: [] as unknown[] })),
   running: vi.fn(async () => [] as unknown[]),
 }));
 vi.mock("../src/cli/commands/serve.js", () => ({ serveCommand: mocks.serve }));
@@ -270,13 +270,18 @@ describe("discover", () => {
     expect(await cli("discover")).toMatch(/Popular MCP servers:[\s\S]*server-filesystem[\s\S]*\$ npx -y/);
   });
   it("searches npm and running processes", async () => {
-    mocks.npm.mockResolvedValueOnce([{ name: "a", description: "x".repeat(100) }, { name: "b" }]);
+    mocks.npm.mockResolvedValueOnce({ results: [{ name: "a", description: "x".repeat(100) }, { name: "b" }] });
     mocks.running.mockResolvedValueOnce([{ name: "p", description: "Running process: p" }]);
     const out = await cli("discover", "--npm", "--running");
     expect(out).toMatch(/a\n\s+x{80}\n/);
     expect(out).toMatch(/p: Running process: p/);
     const none = await cli("discover", "--npm", "--running");
     expect(none).toMatch(/No packages found[\s\S]*No MCP processes found/);
+    // npm sends a full page of 250; the terminal shows the first 20
+    mocks.npm.mockResolvedValueOnce({ results: Array.from({ length: 250 }, (_, i) => ({ name: `pkg-${i}` })) });
+    const many = await cli("discover", "--npm");
+    expect(many.match(/pkg-\d+/g)).toHaveLength(20);
+    expect(many).toMatch(/pkg-19\n/);
   });
 });
 

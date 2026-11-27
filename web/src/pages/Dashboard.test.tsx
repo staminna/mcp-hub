@@ -23,13 +23,13 @@ describe("Dashboard", () => {
   it("rings servers an editor has but the hub doesn't sync there, and hides editors that are off", async () => {
     const st = installFakeApi({ servers: [server({ id: "fetch", targets: ["claude-code"] }), server({ id: "solo", targets: ["cursor"] })] });
     st.targets[1] = { ...st.targets[1], present: ["fetch"] };
-    st.targets.push({ name: "unity", label: "Unity MCP", icon: "U", path: "~/.unity-mcp/config.json", exists: true, enabled: false, present: [] });
+    st.targets.push({ name: "gemini", label: "Gemini CLI", icon: "G", path: "~/.gemini/settings.json", exists: true, enabled: false, present: [] });
     renderWithToasts(<Dashboard />);
     const row = (await screen.findByText("fetch")).closest("tr")!;
     expect(within(row).getByTitle("Synced to Claude Code").className).toBe("jack on");
     expect(within(row).getByTitle(/^In Cursor, but the hub doesn't sync it there/).className).toBe("jack stray");
     expect(within(screen.getByText("solo").closest("tr")!).getByTitle("Not in Claude Code").className).toBe("jack");
-    expect(screen.queryByText("Unity MCP")).toBeNull();
+    expect(screen.queryByText("Gemini CLI")).toBeNull();
   });
 
   it("filters by name, command or tag", async () => {
@@ -53,6 +53,43 @@ describe("Dashboard", () => {
     expect(screen.getByLabelText("Enable fetch").getAttribute("aria-checked")).toBe("false");
     await user.click(screen.getByLabelText("Enable off"));
     expect(await screen.findByText("Enabled")).toBeTruthy();
+  });
+
+  it("removes a server from the hub after a second click, and Keep cancels", async () => {
+    const st = installFakeApi();
+    const { user } = renderWithToasts(<Dashboard />);
+    await screen.findByText("fetch");
+    await user.click(screen.getByLabelText("Remove fetch"));
+    await user.click(screen.getByText("Keep"));
+    expect(st.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(screen.getByText("fetch")).toBeTruthy();
+
+    await user.click(screen.getByLabelText("Remove fetch"));
+    await user.click(screen.getByText("Remove from hub"));
+    expect(await screen.findByText("Removed from the hub")).toBeTruthy();
+    expect(screen.getByText("fetch. Editor configs keep their copy until you remove it there.")).toBeTruthy();
+    expect(screen.queryByLabelText("Remove fetch")).toBeNull();
+    expect(st.calls).toContainEqual({ method: "DELETE", path: "/api/servers/fetch", body: undefined });
+    expect(screen.getByText(/^2 in the hub, 1 enabled\./)).toBeTruthy();
+  });
+
+  it("keeps the row when removing fails", async () => {
+    installFakeApi({ fail: { "DELETE /api/servers/fetch": { status: 500, body: '{"error":"disk full"}' } } });
+    const { user } = renderWithToasts(<Dashboard />);
+    await screen.findByText("fetch");
+    await user.click(screen.getByLabelText("Remove fetch"));
+    await user.click(screen.getByText("Remove from hub"));
+    expect(await screen.findByText("Couldn't remove")).toBeTruthy();
+    expect(screen.getByText("disk full")).toBeTruthy();
+    expect((screen.getByLabelText("Remove fetch") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("shows the empty state after the last server is removed", async () => {
+    installFakeApi({ servers: [server({ id: "only" })] });
+    const { user } = renderWithToasts(<Dashboard />);
+    await user.click(await screen.findByLabelText("Remove only"));
+    await user.click(screen.getByText("Remove from hub"));
+    expect(await screen.findByText("No servers in the hub yet")).toBeTruthy();
   });
 
   it("reports a failed toggle", async () => {

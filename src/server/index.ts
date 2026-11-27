@@ -8,6 +8,7 @@ import targetsRouter from "./api/targets.js";
 import healthRouter from "./api/health.js";
 import discoverRouter from "./api/discover.js";
 import { skillsRouter, memoriesRouter } from "./api/content.js";
+import skillReposRouter from "./api/skillRepos.js";
 import { getTargetNames } from "../targets/registry.js";
 import { type TargetName } from "../types.js";
 import { route } from "./route.js";
@@ -37,6 +38,7 @@ export function createServer({ hosts = [] }: { hosts?: string[] } = {}): express
   app.use("/api/health", healthRouter);
   app.use("/api/discover", discoverRouter);
   app.use("/api/skills", skillsRouter);
+  app.use("/api/skill-repos", skillReposRouter);
   app.use("/api/memories", memoriesRouter);
   app.use("/api/secrets", secretsRouter);
 

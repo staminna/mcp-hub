@@ -9,7 +9,8 @@ export async function discoverCommand(options: {
 }): Promise<void> {
   if (options.npm) {
     console.log(chalk.blue("  npm registry:"));
-    const results = await searchNpm();
+    // A terminal wants a short list; the dashboard pages through all of them
+    const results = (await searchNpm()).results.slice(0, 20);
     if (results.length === 0) {
       console.log(chalk.dim("    No packages found"));
     } else {

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ConfirmButton, Empty, Lamp, Loading, PageHeader, Spinner, Tag, syncSummary } from "./ui.tsx";
+import { ConfirmButton, Empty, Lamp, Loading, PageHeader, Pager, Spinner, Tag, syncSummary } from "./ui.tsx";
 import "../test/render.tsx";
 
 const base = { added: [], updated: [], unmanaged: [], skipped: [] };
@@ -44,6 +44,25 @@ describe("ui", () => {
     await user.click(screen.getByText("Really"));
     expect(onConfirm).toHaveBeenCalledOnce();
     expect(screen.getByText("Delete").className).toBe("btn btn-danger");
+  });
+
+  it("Pager turns pages, and a side with no page is switched off", async () => {
+    const user = userEvent.setup();
+    const onPrev = vi.fn();
+    const onNext = vi.fn();
+    const { rerender } = render(<Pager summary="21–40 of 90" onPrev={onPrev} onNext={onNext} />);
+    expect(screen.getByText("21–40 of 90")).toBeTruthy();
+    await user.click(screen.getByText("Previous"));
+    await user.click(screen.getByText("Next"));
+    expect([onPrev.mock.calls.length, onNext.mock.calls.length]).toEqual([1, 1]);
+
+    const off = (label: string) => (screen.getByText(label) as HTMLButtonElement).disabled;
+    rerender(<Pager summary="Page 1" onNext={onNext} />);
+    expect([off("Previous"), off("Next")]).toEqual([true, false]);
+    rerender(<Pager summary="Page 9" onPrev={onPrev} />);
+    expect([off("Previous"), off("Next")]).toEqual([false, true]);
+    rerender(<Pager summary="Page 2" onPrev={onPrev} onNext={onNext} disabled />);
+    expect([off("Previous"), off("Next")]).toEqual([true, true]);
   });
 
   it("syncSummary covers each outcome", () => {

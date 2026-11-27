@@ -122,7 +122,7 @@ describe("sync engine - never removes servers", () => {
 
   it("refuses to sync from an empty hub", async () => {
     // Real target, but the guard returns before anything is written.
-    const result = await syncTarget(makeConfig([]), "unity", false);
+    const result = await syncTarget(makeConfig([]), "gemini", false);
     expect(result.error).toMatch(/refusing to sync/);
   });
 });

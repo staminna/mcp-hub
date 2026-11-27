@@ -17,8 +17,6 @@ const TARGET_ICONS: Record<TargetName, string> = {
   windsurf: "🌊",
   cursor: "⌨️",
   gemini: "♊",
-  docker: "🐳",
-  unity: "🎮",
 };
 
 /** Hub server ids found in an editor's config (ids only — never values). Unreadable config → none. */

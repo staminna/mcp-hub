@@ -139,7 +139,14 @@ textarea { resize: vertical; }
 .matrix th.col-target span { writing-mode: vertical-rl; transform: rotate(180deg); white-space: nowrap; display: inline-block; }
 .matrix td.col-target { text-align: center; padding: 10px 4px; }
 .matrix .col-health { width: 130px; }
-.matrix .col-on { width: 64px; padding-right: 16px; }
+.matrix .col-on { width: 64px; }
+/* Wide enough for "Keep / Remove from hub", so arming a row doesn't shift the other columns.
+   Left-aligned on purpose: "Keep" then lands under the pointer, so a double-click can't remove. */
+.matrix .col-remove { width: 214px; padding-right: 16px; white-space: nowrap; }
+.matrix .col-remove .btn { padding: 4px 10px; font-size: 12.5px; }
+/* Quiet until you point at the row, so a column of red buttons doesn't compete with the dots */
+.matrix .col-remove > .btn-danger { color: var(--muted); border-color: transparent; }
+.matrix tr:hover .col-remove > .btn-danger, .matrix .col-remove > .btn-danger:focus-visible { color: var(--red); border-color: rgba(229, 103, 90, 0.4); }
 .server-name { color: var(--text); font-weight: 600; }
 .server-launch { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 400px; }
 tr.off .server-name, tr.off .server-launch { opacity: 0.5; }
@@ -237,8 +244,12 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 14px 16px; display: flex; flex-direction: column; }
 .card h3 { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
-.card p { color: var(--muted); margin: 0 0 12px; font-size: 13px; flex: 1; }
-.card-foot { justify-content: space-between; }
+.card p { color: var(--muted); margin: 0 0 12px; font-size: 13px; flex: 1; overflow-wrap: anywhere; }
+.card-foot { justify-content: space-between; margin-top: auto; }
+/* Long skill descriptions: four lines, the rest on hover */
+.card p.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; flex: none; }
+.repo-line { margin: -6px 0 18px; }
+.pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; font-size: 13px; }
 .procs { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .procs li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; }
 

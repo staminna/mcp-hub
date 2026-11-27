@@ -58,12 +58,15 @@ export function ConfirmButton({
   confirmLabel,
   className = "btn btn-danger",
   disabled,
+  label,
 }: {
   onConfirm: () => void;
   children: ReactNode;
   confirmLabel: string;
   className?: string;
   disabled?: boolean;
+  /** Read out instead of the button text, e.g. "Remove fetch" in a table of Remove buttons. */
+  label?: string;
 }) {
   const [armed, setArmed] = useState(false);
   return armed ? (
@@ -74,9 +77,25 @@ export function ConfirmButton({
       </button>
     </span>
   ) : (
-    <button className={className} onClick={() => setArmed(true)} disabled={disabled}>
+    <button className={className} onClick={() => setArmed(true)} disabled={disabled} aria-label={label}>
       {children}
     </button>
+  );
+}
+
+/** Previous / Next for a list that arrives one page at a time. Leave a handler out when there's no such page. */
+export function Pager({ summary, onPrev, onNext, disabled }: {
+  summary: string;
+  onPrev?: () => void;
+  onNext?: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <nav className="pager" aria-label="Pages">
+      <button className="btn btn-ghost btn-sm" onClick={onPrev} disabled={disabled || !onPrev}>Previous</button>
+      <span className="muted">{summary}</span>
+      <button className="btn btn-ghost btn-sm" onClick={onNext} disabled={disabled || !onNext}>Next</button>
+    </nav>
   );
 }
 

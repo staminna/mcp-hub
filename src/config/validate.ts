@@ -1,7 +1,9 @@
-import { isTargetName } from "../targets/registry.js";
+import { isTargetName, RETIRED_TARGETS } from "../targets/registry.js";
 
 const TRANSPORTS = ["stdio", "sse", "streamable-http"];
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+// A removed editor in an old config is harmless (nothing syncs to it), so it isn't a problem
+const isEditor = (t: unknown) => typeof t === "string" && (isTargetName(t) || RETIRED_TARGETS.includes(t));
 
 /**
  * Problems that would make a sync write something broken: one line each, empty when
@@ -25,12 +27,12 @@ export function validateConfig(config: unknown): string[] {
     } else if (typeof s.url !== "string" || !URL.canParse(s.url)) bad("remote server needs a valid url");
     if (s.args !== undefined && !(Array.isArray(s.args) && s.args.every((a) => typeof a === "string"))) bad("args must be a list of strings");
     if (s.env !== undefined && !(isObj(s.env) && Object.values(s.env).every((v) => typeof v === "string"))) bad("env values must be strings");
-    if (s.targets !== "*" && !(Array.isArray(s.targets) && s.targets.every((t) => typeof t === "string" && isTargetName(t)))) {
+    if (s.targets !== "*" && !(Array.isArray(s.targets) && s.targets.every(isEditor))) {
       bad(`targets must be "*" or a list of editors`);
     }
   });
   const off = isObj(config.settings) ? config.settings.disabledTargets : undefined;
-  if (off !== undefined && !(Array.isArray(off) && off.every((t) => typeof t === "string" && isTargetName(t)))) {
+  if (off !== undefined && !(Array.isArray(off) && off.every(isEditor))) {
     problems.push("settings.disabledTargets must be a list of editors");
   }
   return problems;

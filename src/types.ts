@@ -8,9 +8,7 @@ export type TargetName =
   | "vscode"
   | "windsurf"
   | "cursor"
-  | "gemini"
-  | "docker"
-  | "unity";
+  | "gemini";
 
 export interface McpServer {
   id: string;
@@ -81,9 +79,49 @@ export interface DiffEntry {
 
 export interface DiscoveryResult {
   name: string;
-  source: "npm" | "process" | "registry";
+  /** "registry" is the hub's own short Popular list; "official" is the public MCP Registry. */
+  source: "npm" | "process" | "registry" | "official";
   description?: string;
   command?: string;
+  args?: string[];
+  transport?: TransportType;
   url?: string;
+  /** ${VAR} references for the variables the server says it needs. Values live in .env. */
+  env?: Record<string, string>;
+  /** The project's own page. Always http(s). */
+  link?: string;
   installCommand?: string;
+}
+
+/** One page of an npm search. */
+export interface NpmPage {
+  results: DiscoveryResult[];
+  total: number;
+  pageSize: number;
+}
+
+/** One page of the MCP Registry. It gives no total, only a cursor when there's more. */
+export interface RegistryPage {
+  results: DiscoveryResult[];
+  nextCursor?: string;
+}
+
+/** A public GitHub repo of skills the hub can install from. */
+export interface SkillRepo {
+  repo: string; // "owner/name"
+  label: string;
+  description: string;
+}
+
+export interface RepoSkill {
+  /** Folder name in the repo, and the folder it installs to. */
+  id: string;
+  repo: string;
+  /** Path of the skill's folder inside the repo. */
+  dir: string;
+  name: string;
+  description: string;
+  files: number;
+  bytes: number;
+  installed: boolean;
 }

@@ -98,6 +98,13 @@ describe("validateConfig", () => {
       "settings.disabledTargets must be a list of editors",
     ]);
   });
+
+  it("still accepts an old config that names the removed Docker and Unity editors", () => {
+    expect(validateConfig({
+      servers: [{ id: "a", name: "a", transport: "stdio", command: "npx", targets: ["cursor", "docker"] }],
+      settings: { disabledTargets: ["unity"] },
+    })).toEqual([]);
+  });
 });
 
 describe("watchConfig", () => {

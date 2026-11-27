@@ -30,10 +30,10 @@ describe("Diff (Changes)", () => {
   });
 
   it("flags an editor whose config can't be read", async () => {
-    installFakeApi({ diff: [{ name: "docker", label: "Docker MCP", hasChanges: false, servers: [], error: "config.yaml has no server list" }] });
+    installFakeApi({ diff: [{ name: "vscode", label: "VS Code", hasChanges: false, servers: [], error: "mcp.json isn't valid JSON" }] });
     renderWithToasts(<Diff />);
     expect(await screen.findByText("Can't read")).toBeTruthy();
-    expect(screen.getByText(/config.yaml has no server list\. Sync leaves this file alone/)).toBeTruthy();
+    expect(screen.getByText(/mcp.json isn't valid JSON\. Sync leaves this file alone/)).toBeTruthy();
   });
 
   it("says everything matches when nothing would change", async () => {

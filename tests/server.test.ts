@@ -1,4 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from "vitest";
+import { existsSync } from "fs";
 import { type Server } from "http";
 import { join } from "path";
 import { createServer } from "../src/server/index.js";
@@ -6,6 +7,7 @@ import { localOnly } from "../src/server/guard.js";
 import { HUB_CONFIG_PATH, HUB_ENV_PATH } from "../src/config/defaults.js";
 import { saveConfig, loadConfig } from "../src/config/store.js";
 import { getAdapter } from "../src/targets/registry.js";
+import { skillRepoCache } from "../src/content/skillRepos.js";
 import { server, config, write, read, readJson, remove, home } from "./helpers.js";
 
 let srv: Server;
@@ -103,7 +105,7 @@ describe("targets and sync API", () => {
   it("lists targets with ~ paths and whether they exist", async () => {
     write(getAdapter("cursor").configPath, { mcpServers: {} });
     const ts = (await api("GET", "/api/targets")).json;
-    expect(ts).toHaveLength(10);
+    expect(ts).toHaveLength(8);
     expect(ts.find((t: any) => t.name === "cursor")).toMatchObject({ label: "Cursor", icon: "⌨️", path: "~/.cursor/mcp.json", exists: true });
     expect(ts.find((t: any) => t.name === "vscode").exists).toBe(false);
   });
@@ -132,7 +134,7 @@ describe("targets and sync API", () => {
 
   it("syncs every target", async () => {
     const r = await api("POST", "/api/sync/all");
-    expect(r.json).toHaveLength(10);
+    expect(r.json).toHaveLength(8);
   });
 
   it("diffs every target with ids and field names, never values", async () => {
@@ -200,11 +202,111 @@ describe("discover API", () => {
       return orig(url as string, init);
     });
     try {
-      expect((await api("GET", "/api/discover/npm?q=x")).json[0].name).toBe("q");
-      expect((await api("GET", "/api/discover/npm")).json[0].name).toBe("default");
+      expect((await api("GET", "/api/discover/npm?q=x")).json.results[0].name).toBe("q");
+      expect((await api("GET", "/api/discover/npm")).json).toMatchObject({ results: [{ name: "default" }], total: 1, pageSize: 250 });
     } finally {
       spy.mockRestore();
     }
+  });
+
+  /** Answer calls to one outside host from `reply`, pass the rest (the test's own calls to the hub) through. */
+  const outside = (host: string, reply: (url: string) => Response) => {
+    const orig = globalThis.fetch;
+    const seen: string[] = [];
+    const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (!String(url).startsWith(host)) return orig(url as string, init);
+      seen.push(String(url));
+      return reply(String(url));
+    });
+    return { seen, restore: () => spy.mockRestore() };
+  };
+
+  it("pages the npm search, starting at page 1 for anything that isn't a page number", async () => {
+    const npm = outside("https://registry.npmjs.org", () => new Response(JSON.stringify({ total: 90, objects: [] })));
+    try {
+      for (const page of ["3", "0", "abc", "1.5"]) await api("GET", `/api/discover/npm?q=x&page=${page}`);
+      expect(npm.seen.map((u) => new URL(u).searchParams.get("from"))).toEqual(["500", "0", "0", "0"]);
+    } finally {
+      npm.restore();
+    }
+  });
+
+  it("serves a page of the MCP Registry, and says when it can't be reached", async () => {
+    let status = 200;
+    const registry = outside("https://registry.modelcontextprotocol.io", () =>
+      new Response(JSON.stringify({ servers: [{ server: { name: "a/b" } }], metadata: { nextCursor: "next" } }), { status }));
+    try {
+      const page = await api("GET", "/api/discover/official?q=%20git%20&cursor=a%2Fb%3A1");
+      expect(page.json).toEqual({ results: [{ name: "a/b", source: "official" }], nextCursor: "next" });
+      await api("GET", "/api/discover/official?q=%20%20");
+      expect(registry.seen.map((u) => new URL(u).search)).toEqual([
+        "?limit=100&version=latest&search=git&cursor=a%2Fb%3A1",
+        "?limit=100&version=latest",
+      ]);
+      status = 503;
+      const down = await api("GET", "/api/discover/official");
+      expect([down.status, down.json.error]).toEqual([502, "The MCP Registry answered HTTP 503"]);
+    } finally {
+      registry.restore();
+    }
+  });
+});
+
+describe("skill repos API", () => {
+  const skillsDir = join(home(), ".claude", "skills");
+  let github: (url: string) => Response;
+  let spy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    skillRepoCache.clear();
+    remove(skillsDir);
+    github = (url) => url.startsWith("https://api.github.com/")
+      ? new Response(JSON.stringify({ tree: [{ path: "skills/demo/SKILL.md", mode: "100644", type: "blob", size: 24 }] }))
+      : new Response("---\nname: Demo\n---\nhello");
+    const orig = globalThis.fetch;
+    spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) =>
+      /^https:\/\/(api\.github\.com|raw\.githubusercontent\.com)\//.test(String(url)) ? github(String(url)) : orig(url as string, init));
+  });
+  afterEach(() => spy.mockRestore());
+
+  it("lists the repos and a repo's skills", async () => {
+    const repos = await api("GET", "/api/skill-repos");
+    expect(repos.json.map((r: { repo: string }) => r.repo)).toContain("anthropics/skills");
+    const skills = await api("GET", "/api/skill-repos/skills?repo=anthropics%2Fskills");
+    expect(skills.json).toEqual([{ id: "demo", repo: "anthropics/skills", dir: "skills/demo", name: "Demo", description: "", files: 1, bytes: 24, installed: false }]);
+    const unknown = await api("GET", "/api/skill-repos/skills");
+    expect([unknown.status, unknown.json.error]).toEqual([400, "Unknown skills repo: "]);
+  });
+
+  it("installs a skill once, into the skills folder", async () => {
+    const bad = await api("POST", "/api/skill-repos/install", { repo: "anthropics/skills" });
+    expect([bad.status, bad.json.error]).toEqual([400, "repo and id required"]);
+    const done = await api("POST", "/api/skill-repos/install", { repo: "anthropics/skills", id: "demo" });
+    expect([done.status, done.json]).toEqual([201, { id: "demo", path: "~/.claude/skills/demo", files: 1 }]);
+    expect(read(join(skillsDir, "demo", "SKILL.md"))).toBe("---\nname: Demo\n---\nhello");
+    expect((await api("GET", "/api/skills")).json.map((s: { id: string }) => s.id)).toEqual(["demo"]);
+    const again = await api("POST", "/api/skill-repos/install", { repo: "anthropics/skills", id: "demo" });
+    expect(again.status).toBe(409);
+    const other = await api("POST", "/api/skill-repos/install", { repo: "evil/repo", id: "demo" });
+    expect([other.status, other.json.error]).toEqual([400, "Unknown skills repo: evil/repo"]);
+  });
+
+  it("can't be asked to install by another website", async () => {
+    const res = await fetch(base + "/api/skill-repos/install", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Origin: "https://evil.example" },
+      body: JSON.stringify({ repo: "anthropics/skills", id: "demo" }),
+    });
+    expect(res.status).toBe(403);
+    expect(existsSync(join(skillsDir, "demo"))).toBe(false);
+  });
+
+  it("passes on GitHub's refusals, and answers 500 for anything unexpected", async () => {
+    github = () => new Response("", { status: 403, headers: { "x-ratelimit-remaining": "0", "x-ratelimit-reset": "1795816858" } });
+    const limited = await api("GET", "/api/skill-repos/skills?repo=anthropics%2Fskills");
+    expect(limited.status).toBe(429);
+    expect(limited.json.error).toMatch(/hourly limit/);
+    github = () => new Response("<html>not json</html>");
+    expect((await api("GET", "/api/skill-repos/skills?repo=anthropics%2Fskills")).status).toBe(500);
   });
 });
 

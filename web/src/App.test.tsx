@@ -25,6 +25,7 @@ describe("App", () => {
       ["#/diff", "Go to sync"],
       ["#/import", "Choose an editor"],
       ["#/discover", "Popular"],
+      ["#/find-skills", "Work with PDF files"],
       ["#/skills", "Pick a skill"],
       ["#/memories", "Pick a memory"],
       ["#/secrets", "Add a variable"],

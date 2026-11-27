@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar } from "../api.ts";
+import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -10,7 +10,13 @@ export interface FakeState {
   files: Record<string, string>;
   registry: DiscoveryResult[];
   npm: DiscoveryResult[];
+  /** Everything in the fake MCP Registry; the cursor is the index of the next page's first entry */
+  official: DiscoveryResult[];
+  /** How many results the fake npm search and MCP Registry give per page */
+  pageSize: number;
   running: DiscoveryResult[];
+  skillRepos: SkillRepo[];
+  repoSkills: Record<string, RepoSkill[]>;
   health: Record<string, HealthResult>;
   sync: Record<string, Partial<SyncResult>>;
   importLogs: string[];
@@ -21,7 +27,8 @@ export interface FakeState {
   fail: Record<string, { status: number; body?: string }>;
   /** "METHOD /path" → promise to await before answering */
   delay: Record<string, Promise<void>>;
-  calls: { method: string; path: string; body?: unknown }[];
+  /** `query` is the raw "?a=b" part, left out when there is none */
+  calls: { method: string; path: string; body?: unknown; query?: string }[];
 }
 
 export const server = (o: Partial<McpServer> & { id: string }): McpServer => ({
@@ -74,6 +81,20 @@ export function defaultState(): FakeState {
     },
     registry: [{ name: "@modelcontextprotocol/server-filesystem", source: "registry", description: "Files" }],
     npm: [{ name: "postgres-mcp-server", source: "npm" }],
+    official: [{ name: "io.github.acme/weather-mcp", source: "official", description: "Weather", transport: "stdio", command: "uvx", args: ["weather-mcp"] }],
+    pageSize: 20,
+    skillRepos: [
+      { repo: "acme/skills", label: "Acme", description: "Acme's skills." },
+      { repo: "other/skills", label: "Other", description: "More skills." },
+    ],
+    repoSkills: {
+      "acme/skills": [
+        { id: "docx", repo: "acme/skills", dir: "skills/docx", name: "docx", description: "", files: 61, bytes: 1166158, installed: true },
+        { id: "pdf", repo: "acme/skills", dir: "skills/pdf", name: "pdf", description: "Work with PDF files", files: 12, bytes: 68603, installed: false },
+        { id: "xlsx", repo: "acme/skills", dir: "skills/office tools/xlsx", name: "xlsx", description: "Spreadsheets", files: 3, bytes: 200, installed: false },
+      ],
+      "other/skills": [],
+    },
     running: [{ name: "proc", source: "process", description: "Running process: node mcp.js" }],
     health: {},
     sync: {},
@@ -126,7 +147,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     const method = (init?.method ?? "GET").toUpperCase();
     const path = url.pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    st.calls.push({ method, path, body });
+    st.calls.push({ method, path, body, query: url.search || undefined });
     const key = `${method} ${path}`;
     if (key in st.delay) await st.delay[key];
     const f = st.fail[key];
@@ -183,7 +204,26 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (key === "GET /api/sync/diff") return json({ targets: st.diff });
     if (key === "GET /api/discover/registry") return json(st.registry);
     if (key === "GET /api/discover/running") return json(st.running);
-    if (key === "GET /api/discover/npm") return json(st.npm);
+    if (key === "GET /api/discover/npm") {
+      const page = Number(url.searchParams.get("page") ?? 1);
+      return json({ results: st.npm.slice((page - 1) * st.pageSize, page * st.pageSize), total: st.npm.length, pageSize: st.pageSize });
+    }
+    if (key === "GET /api/discover/official") {
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const hits = st.official.filter((r) => r.name.includes(url.searchParams.get("q") ?? ""));
+      const next = from + st.pageSize;
+      return json({ results: hits.slice(from, next), nextCursor: next < hits.length ? String(next) : undefined });
+    }
+    if (key === "GET /api/skill-repos") return json(st.skillRepos);
+    if (key === "GET /api/skill-repos/skills") {
+      const list = st.repoSkills[url.searchParams.get("repo")!];
+      return list ? json(list) : json({ error: "Unknown skills repo" }, 400);
+    }
+    if (key === "POST /api/skill-repos/install") {
+      const s = st.repoSkills[body.repo].find((x) => x.id === body.id)!;
+      s.installed = true;
+      return json({ id: s.id, path: `~/.claude/skills/${s.id}`, files: s.files }, 201);
+    }
     if (path.startsWith("/api/import/")) return json({ logs: st.importLogs });
     if ((m = path.match(/^\/api\/(skills|memories)(\/file)?$/))) {
       if (!m[2]) return json(m[1] === "skills" ? st.skills : st.memories);

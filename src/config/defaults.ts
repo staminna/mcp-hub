@@ -56,18 +56,6 @@ export const TARGET_CONFIGS: Record<TargetName, TargetConfig> = {
     configPath: join(home, ".gemini", "settings.json"),
     format: "json",
   },
-  docker: {
-    name: "docker",
-    displayName: "Docker MCP",
-    configPath: join(home, ".docker", "mcp", "config.yaml"),
-    format: "yaml",
-  },
-  unity: {
-    name: "unity",
-    displayName: "Unity MCP",
-    configPath: join(home, ".unity-mcp", "config.json"),
-    format: "json",
-  },
 };
 
 export const DEFAULT_HUB_SETTINGS: HubSettings = {

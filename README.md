@@ -1,7 +1,7 @@
 # MCP Hub
 
 One list of MCP servers (`mcp-hub.json`) synced into every editor's config, plus a
-dashboard for browsing and editing your skills and memories.
+dashboard to find new servers and skills and to browse and edit your skills and memories.
 
 ![Servers page: each row is a server, each column an editor; dots show where it syncs](docs/screenshots/servers.jpg)
 
@@ -21,7 +21,7 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 345 tests (backend + dashboard)
+npm test                # 381 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
@@ -32,8 +32,9 @@ npm run test:coverage   # same, with coverage; fails below 95% on any metric
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
 `tests/setup.ts` points `HOME` and the hub folder at a fresh temp folder before any code
-loads, and `tests/isolation.test.ts` fails the run if any path escapes it. SSH, kubectl
-and npm are faked; health checks start real `node` processes and a local HTTP server.
+loads, and `tests/isolation.test.ts` fails the run if any path escapes it. SSH, kubectl,
+npm, the MCP Registry and GitHub are faked; health checks start real `node` processes and a
+local HTTP server.
 The HTML report is written to `coverage/`.
 
 ## Commands
@@ -48,7 +49,7 @@ The HTML report is written to `coverage/`.
 | `targets` | List editors: `●` on, `○` off, and whether each config file exists |
 | `targets enable <ide>` / `targets disable <ide>` | Turn an editor on or off. Off editors are skipped by `sync`, `diff`, Sync all and auto-sync; their files are left as they are |
 | `health [name]` | Start each server and check it answers MCP `initialize` |
-| `discover --npm \| --running` | Find MCP servers |
+| `discover --npm \| --running` | Find MCP servers (`--npm` prints the first 20; the dashboard pages through all of them) |
 | `skills list \| show <name>` | `~/.claude/skills`, `~/.gemini/skills` |
 | `memories list [--project p] \| show <file>` | `~/.claude/projects/*/memory` |
 | `serve [--port 3847] [--auto-sync \| --no-watch]` | Web dashboard at http://localhost:3847. Watches `mcp-hub.json` and `.env`: by default it reports what a sync would change and writes nothing; `--auto-sync` syncs on save, only once the config is valid |
@@ -120,7 +121,8 @@ leave the hub.
 ### Pages
 
 Screenshots use demo data from `mcp-hub.example.json` (with a few editors switched off and
-sample editor configs, so every kind of dot shows).
+sample editor configs, so every kind of dot shows). Find servers and Find skills show
+public data from npm and GitHub.
 
 **Add server** has a paste box: paste an editor's JSON (a whole `mcpServers` block, or a
 single `"name": { … }` entry, trailing commas and all). One server fills the form; several
@@ -128,10 +130,28 @@ can be added in one go.
 
 | | |
 |---|---|
-| **Servers**: which server goes to which editor, health, on/off<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
+| **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
 | **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
-| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: popular servers, npm search, running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
+| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: popular servers, the MCP Registry and npm search page by page, running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
+| **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | |
+
+**Remove** on the Servers page (and on a server's own page) takes the server out of
+`mcp-hub.json` after a second click. Editors that already have it keep their copy, because
+sync never removes anything from an editor.
+
+**Find servers** has four tabs. *Popular* is a short fixed list. *MCP Registry* pages
+through the official public registry (`registry.modelcontextprotocol.io`), 100 servers at a
+time, with a search box. *Search npm* does the same over npm, 250 at a time. Those are the
+most each source gives in one request. "Use this" opens the Add form filled in: an npm,
+PyPI or Docker package becomes `npx`, `uvx` or `docker run`, a remote server becomes its
+URL, and the variables a server says it needs go in as `${NAME}` references for you to set
+under Secrets. Nothing is added until you save.
+
+**Find skills** has one tab per public GitHub repo (`anthropics/skills`,
+`obra/superpowers`, `vercel-labs/agent-skills`, `huggingface/skills`). It lists every skill
+in the repo and installs one by copying its folder into `~/.claude/skills`; the skill then
+shows up on the Skills page. The list of repos is in `src/content/skillRepos.ts`.
 
 The dashboard listens on `127.0.0.1` only (`--host` to change that, with a warning),
 rejects requests for other host names, and refuses changes coming from other websites.
@@ -141,14 +161,19 @@ rejects requests for other host names, and refuses changes coming from other web
 `claude-code` (`~/.claude.json`, the file Claude Code reads), `claude-desktop`
 (`~/Library/Application Support/Claude/claude_desktop_config.json`, the file Claude Desktop
 reads), `claude-mcp` (`~/.claude/mcp_config.json`), `claude-settings`, `vscode`,
-`windsurf`, `cursor`, `gemini`, `docker`, `unity`.
+`windsurf`, `cursor`, `gemini`.
+
+A target is an app that reads its list of MCP servers from a file. Docker MCP and Unity MCP
+are MCP servers themselves, so they belong in the hub as servers, not here. (`docker` and
+`unity` used to be targets; an old config that still names them keeps working and they're
+ignored.)
 
 A server is synced only to the targets in its `targets` list (`"*"` means every editor
 that's on), and only to editors that are switched on. Switched-off editors are stored in
 `mcp-hub.json`:
 
 ```json
-"settings": { "disabledTargets": ["windsurf", "docker", "unity"] }
+"settings": { "disabledTargets": ["windsurf", "cursor", "gemini"] }
 ```
 
 Everything is on by default, so new editors show up on. A typo in this list (or anywhere
@@ -169,8 +194,7 @@ else) is caught before an auto-sync writes anything.
 - Every write is preceded by a backup in `~/.mcp-hub/backups` and done atomically.
 - Sync only replaces the server list in an editor's file. Every other key (Claude Code's
   state in `~/.claude.json`, `permissions` in Claude settings, Gemini's `ui`…) is kept,
-  and a file that can't be parsed is never written. Docker's own per-server
-  `config.yaml` (no server list) is left alone.
+  and a file that can't be parsed is never written.
 - `deploy` (SSH or Kubernetes) merges the same way, fills in `${VAR}` values, and skips
   servers with missing vars. Kubernetes gets a **Secret** (not a ConfigMap), sent to
   `kubectl` on stdin; mount it with `volumes[].secret.secretName`.
@@ -179,5 +203,12 @@ else) is caught before an auto-sync writes anything.
   Secrets are write-only in the dashboard: names and status go out, values never do, and
   the Changes page gets field names only.
 - Skills/memories: only existing `.md` files inside those folders can be edited.
+- **Find skills only downloads from the repos on its list**, never from an address the
+  browser sends. It never replaces a skill you already have, never runs what it copies,
+  and refuses a skill that holds symlinks, submodules, more than 300 files or 20 MB. A
+  skill can still bring scripts that Claude may run later, so read it first. GitHub allows
+  60 anonymous requests an hour; each repo's list is kept for 10 minutes to stay under it.
+- Everything from the MCP Registry is treated as untrusted text: links are http(s) only,
+  and a package whose name could pass as a command flag gets no "Use this" button.
 - The hub folder defaults to this project; override with `MCP_HUB_HOME`.
 - Always run `diff` before `sync`.

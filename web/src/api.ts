@@ -3,10 +3,14 @@ import type {
   HealthResult,
   SyncResult,
   DiscoveryResult,
+  NpmPage,
+  RegistryPage,
+  SkillRepo,
+  RepoSkill,
   TargetName,
 } from "../../src/types.ts";
 
-export type { McpServer, HealthResult, SyncResult, DiscoveryResult, TargetName };
+export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName };
 
 export interface TargetInfo {
   name: TargetName;
@@ -106,8 +110,10 @@ export const api = {
   syncAll: () => request<SyncResult[]>("POST", "/api/sync/all"),
   diff: () => request<{ targets: TargetDiff[] }>("GET", "/api/sync/diff"),
 
-  discoverNpm: (query: string) =>
-    request<DiscoveryResult[]>("GET", `/api/discover/npm?q=${q(query)}`),
+  discoverNpm: (query: string, page = 1) =>
+    request<NpmPage>("GET", `/api/discover/npm?q=${q(query)}&page=${page}`),
+  discoverOfficial: (query: string, cursor?: string) =>
+    request<RegistryPage>("GET", `/api/discover/official?q=${q(query)}${cursor ? `&cursor=${q(cursor)}` : ""}`),
   discoverRunning: () => request<DiscoveryResult[]>("GET", "/api/discover/running"),
   discoverRegistry: () => request<DiscoveryResult[]>("GET", "/api/discover/registry"),
 
@@ -123,6 +129,11 @@ export const api = {
     request<MarkdownFile>("GET", `/api/${kind}/file?path=${q(path)}`),
   saveContent: (kind: ContentKind, path: string, content: string) =>
     request<{ ok: true }>("PUT", `/api/${kind}/file`, { path, content }),
+
+  skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
+  repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),
+  installSkill: (repo: string, id: string) =>
+    request<{ id: string; path: string; files: number }>("POST", "/api/skill-repos/install", { repo, id }),
 };
 
 /** Which targets a server syncs to, given the list of all targets. */
