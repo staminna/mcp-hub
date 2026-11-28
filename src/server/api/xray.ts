@@ -6,6 +6,7 @@ import { loadEnvFile, saveEnvFile } from "../../secrets/env-file.js";
 import { extractSecrets } from "../../secrets/manager.js";
 import { getAdapter, isTargetName } from "../../targets/registry.js";
 import { buildXray, measureCosts } from "../../xray/report.js";
+import { moveProjectKeys } from "../../xray/fix.js";
 
 const router = Router();
 
@@ -39,6 +40,15 @@ router.post("/move-keys", route(async (_req, res) => {
     await saveConfig(config);
   }
   res.json({ moved });
+}));
+
+// POST /api/xray/move-project-keys  { path } — a project file the X-ray reported, as it showed it
+router.post("/move-project-keys", route(async (req, res) => {
+  try {
+    res.json(await moveProjectKeys(String(req.body.path ?? "")));
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
 }));
 
 export default router;

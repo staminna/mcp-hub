@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost } from "../api.ts";
+import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -19,6 +19,9 @@ export interface FakeState {
   xray: XrayReport;
   /** What "Measure cost" answers */
   xrayCosts: Record<string, XrayCost>;
+  updates: UpdateItem[];
+  /** Events POST /api/update streams; one event per chunk */
+  updateEvents: UpdateEvent[];
   health: Record<string, HealthResult>;
   sync: Record<string, Partial<SyncResult>>;
   importLogs: string[];
@@ -116,6 +119,19 @@ export function defaultState(): FakeState {
       ],
     },
     xrayCosts: { fetch: { tools: 3, tokens: 1200 }, theirs: { tools: 40, tokens: 30500 }, slow: { error: "Timeout" } },
+    updates: [
+      { id: "ssh", name: "ssh", kind: "npm-pinned", package: "ssh-mcp", current: "2.18.0", latest: "2.29.0", action: "repin", inHub: true, running: 2 },
+      { id: "fetch", name: "fetch", kind: "uvx", package: "mcp-server-fetch", current: "1.0", latest: "1.1", action: "clear-uv-cache", inHub: true, running: 0 },
+      { id: "cached", name: "cached", kind: "npm", package: "cached", current: "1.0.0", latest: "2.0.0", action: "clear-npx-cache", inHub: true, running: 0 },
+      { id: "fine", name: "fine", kind: "npm", inHub: true, running: 0 },
+    ],
+    updateEvents: [
+      { type: "start", total: 3 },
+      { type: "step", index: 1, id: "ssh", ok: true, message: "2.18.0 → 2.29.0, 2 stopped" },
+      { type: "step", index: 2, id: "fetch", ok: false, message: "uv not found" },
+      { type: "step", index: 3, id: "cached", ok: true, message: "cache cleared, next start gets 2.0.0" },
+      { type: "done", updated: 2, failed: 1, stopped: 2, synced: true },
+    ],
     health: {},
     sync: {},
     importLogs: ["\x1b[32m  + fetch\x1b[39m", "1 imported"],
@@ -242,6 +258,19 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (key === "POST /api/xray/move-keys") {
       st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.kind !== "hub-file") };
       return json({ moved: ["GH_GITHUB_TOKEN"] });
+    }
+    if (key === "POST /api/xray/move-project-keys") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.path !== body.path) };
+      return json({ moved: ["A_A_TOKEN", "A_B_TOKEN"], envPath: "~/work/repo/.env", tracked: true, note: "Claude Code fills ${VAR} from the environment it starts in." });
+    }
+    if (key === "GET /api/update") return json(st.updates);
+    if (key === "POST /api/update") {
+      // one event per chunk, the last split in two, as a network may deliver it
+      const parts = st.updateEvents.map((e) => `data: ${JSON.stringify(e)}\n\n`);
+      const last = parts.pop()!;
+      parts.push(last.slice(0, 10), last.slice(10));
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(enc.encode(p)); c.close(); } }), { headers: { "Content-Type": "text/event-stream" } });
     }
     if (key === "GET /api/skill-repos") return json(st.skillRepos);
     if (key === "GET /api/skill-repos/skills") {

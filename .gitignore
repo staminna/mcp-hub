@@ -15,3 +15,6 @@ task_agent_mapping.json
 
 # Test coverage reports
 coverage/
+
+# Downloads the browser saves into the project (e.g. the X-ray card)
+assets/

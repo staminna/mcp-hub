@@ -22,13 +22,13 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 437 tests (backend + dashboard)
+npm test                # 464 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 100% | 100% | 100% | 100% |
+| 100% | 99.8% | 100% | 100% |
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
@@ -50,6 +50,7 @@ The HTML report is written to `coverage/`.
 | `targets` | List editors: `●` on, `○` off, and whether each config file exists |
 | `targets enable <ide>` / `targets disable <ide>` | Turn an editor on or off. Off editors are skipped by `sync`, `diff`, Sync all and auto-sync; their files are left as they are |
 | `health [name]` | Start each server and check it answers MCP `initialize` |
+| `update [names…] [--check] [--yes]` | Check npm and PyPI for newer versions of the servers your editors run, update them and stop the running copies so the editors start the new version. Asks first unless `--yes`; `--check` only shows |
 | `xray [--cost] [--days n] [--json]` | What every editor on this machine has, what you used, what's at risk. Read-only, and works without an `mcp-hub.json`. `--cost` also starts each server to size its tool list |
 | `discover [word] [--npm \| --running]` | Find MCP servers in the official MCP Registry, or on npm with `--npm`. Prints the first 20; add a word to narrow it down, or page through them all in the dashboard |
 | `skills list \| show <name>` | `~/.claude/skills`, `~/.gemini/skills` |
@@ -155,10 +156,34 @@ directly, so it works before you've made an `mcp-hub.json`. It answers four ques
   counted.
 - **Fixes are one click each** and are things the hub already does safely: close a file to
   other users, move keys from `mcp-hub.json` to `.env`, review what a sync would change.
+- **Keys in a project file** (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`):
+  "Move keys to .env" replaces each with a reference (`${VAR}` for Claude Code,
+  `${env:VAR}` for Cursor and VS Code), puts the value in a `.env` next to it that git
+  ignores, and backs the file up in `~/.mcp-hub/backups/projects`. Cursor and VS Code
+  load that `.env` themselves for servers started by a command; Claude Code takes the
+  variables from the environment it starts in. If git already had the file, the old keys
+  are in its history: replace them at each service.
 - **It doesn't remove servers.** Switching a server off in the hub stops it being synced;
   an editor that already has it keeps it until you take it out of that editor's file.
 - **The card** ("Copy as text", "Download card") carries numbers only: no server names,
   paths or keys.
+
+### Updating servers
+
+**Update servers** (on Servers and X-ray, or `update` in a terminal) checks each server
+your editors start from a package:
+
+| How it starts | Newer version from | What an update does |
+|---|---|---|
+| `npx pkg@1.2.3` (pinned, in the hub) | npm | changes the pin in `mcp-hub.json` and syncs |
+| `npx pkg` (not pinned) | npm, against the copy in npx's cache | removes the outdated copy, so the next start fetches the latest |
+| `uvx pkg` | PyPI, against uv's cache | `uv cache clean pkg` |
+| `uvx pkg==1.2.3` (pinned, in the hub) | PyPI | changes the pin and syncs |
+
+Before changing anything it stops the copies of that server running now, so each editor
+starts the new version; some editors only do that when you reconnect the server (Claude
+Code: `/mcp`). A server pinned in an editor's file but not in the hub is reported, not
+changed. Servers run from a local path, a binary or a URL have nothing to update.
 
 **Remove** on the Servers page (and on a server's own page) takes the server out of
 `mcp-hub.json` after a second click. Editors that already have it keep their copy, because
@@ -201,8 +226,8 @@ A server reached by URL can have `headers`, written like `env`:
   them as `--header "Name: value"` on the `mcp-remote` bridge.
 
 **Find skills** has one tab per public GitHub repo (`anthropics/skills`,
-`obra/superpowers`, `vercel-labs/agent-skills`, `huggingface/skills`). It lists every skill
-in the repo and installs one by copying its folder into `~/.claude/skills`; the skill then
+`obra/superpowers`, `vercel-labs/agent-skills`, `huggingface/skills`, `openai/skills`,
+`ComposioHQ/awesome-claude-skills`), 60 skills a page. It lists every skill in the repo and installs one by copying its folder into `~/.claude/skills`; the skill then
 shows up on the Skills page. The list of repos is in `src/content/skillRepos.ts`.
 
 The dashboard listens on `127.0.0.1` only (`--host` to change that, with a warning),

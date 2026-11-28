@@ -10,6 +10,7 @@ import { backupCommand } from "./commands/backup.js";
 import { healthCommand } from "./commands/health.js";
 import { discoverCommand } from "./commands/discover.js";
 import { xrayCommand } from "./commands/xray.js";
+import { updateCommand } from "./commands/update.js";
 import { serveCommand } from "./commands/serve.js";
 import { deployCommand } from "./commands/deploy.js";
 import {
@@ -115,6 +116,13 @@ export function createCLI(): Command {
     .option("--days <n>", "How many days of Claude Code sessions to read", "30")
     .option("--json", "Output as JSON")
     .action(xrayCommand);
+
+  program
+    .command("update [names...]")
+    .description("Update MCP servers to their latest versions and restart the running ones")
+    .option("--check", "Only show what has an update")
+    .option("--yes", "Don't ask before updating")
+    .action(updateCommand);
 
   program
     .command("discover [query]")

@@ -26,6 +26,12 @@ describe("api client", () => {
     expect(Object.keys(await api.xrayCost())).toEqual(["fetch", "theirs", "slow"]);
     expect(await api.secureFile("cursor")).toEqual({ ok: true });
     expect(await api.moveKeys()).toEqual({ moved: ["GH_GITHUB_TOKEN"] });
+    expect((await api.moveProjectKeys("~/work/repo/.mcp.json")).moved).toHaveLength(2);
+    expect(await api.checkUpdates()).toHaveLength(4);
+    const events: string[] = [];
+    await api.runUpdates(["ssh"], (e) => events.push(e.type));
+    expect(events).toEqual(["start", "step", "step", "step", "done"]);
+    expect(st.calls.find((c) => c.method === "POST" && c.path === "/api/update")!.body).toEqual({ ids: ["ssh"] });
     expect(st.calls.find((c) => c.path === "/api/xray/secure-file")!.body).toEqual({ editor: "cursor" });
     expect(await api.skillRepos()).toHaveLength(2);
     expect(await api.repoSkills("acme/skills")).toHaveLength(3);

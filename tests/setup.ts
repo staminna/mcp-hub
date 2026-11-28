@@ -19,3 +19,6 @@ process.env.MCP_HUB_HOME = hub;
 process.env.MCP_HUB_SKILLS_DIRS = join(home, ".claude", "skills") + ":" + join(home, ".gemini", "skills");
 process.env.MCP_HUB_MEMORY_DIR = join(home, ".claude", "projects");
 process.env.MCP_HUB_TEST_ROOT = root;
+// The package caches `update` empties: `npm test` points npm_config_cache at the real one
+process.env.npm_config_cache = join(home, ".npm");
+process.env.UV_CACHE_DIR = join(home, ".cache", "uv");

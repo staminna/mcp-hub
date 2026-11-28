@@ -15,6 +15,7 @@ import { route } from "./route.js";
 import { localOnly } from "./guard.js";
 import secretsRouter from "./api/secrets.js";
 import xrayRouter from "./api/xray.js";
+import updateRouter from "./api/update.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -43,6 +44,7 @@ export function createServer({ hosts = [] }: { hosts?: string[] } = {}): express
   app.use("/api/memories", memoriesRouter);
   app.use("/api/secrets", secretsRouter);
   app.use("/api/xray", xrayRouter);
+  app.use("/api/update", updateRouter);
 
   // Import endpoint: runs the CLI import and returns what it printed
   app.post("/api/import/:ide", route(async (req, res) => {

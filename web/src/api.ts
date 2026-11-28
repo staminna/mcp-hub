@@ -13,9 +13,11 @@ import type {
   XrayEditor,
   XrayRisk,
   XrayCost,
+  UpdateItem,
+  UpdateEvent,
 } from "../../src/types.ts";
 
-export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName, XrayReport, XrayServer, XrayEditor, XrayRisk, XrayCost };
+export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName, XrayReport, XrayServer, XrayEditor, XrayRisk, XrayCost, UpdateItem, UpdateEvent };
 
 export interface TargetInfo {
   name: TargetName;
@@ -138,6 +140,26 @@ export const api = {
   xrayCost: () => request<Record<string, XrayCost>>("POST", "/api/xray/cost"),
   secureFile: (editor: TargetName) => request<{ ok: true }>("POST", "/api/xray/secure-file", { editor }),
   moveKeys: () => request<{ moved: string[] }>("POST", "/api/xray/move-keys"),
+  moveProjectKeys: (path: string) =>
+    request<{ moved: string[]; envPath: string; tracked: boolean; note: string }>("POST", "/api/xray/move-project-keys", { path }),
+
+  checkUpdates: () => request<UpdateItem[]>("GET", "/api/update"),
+  /** Run the updates; each event arrives as the server reaches it. */
+  runUpdates: async (ids: string[], onEvent: (e: UpdateEvent) => void): Promise<void> => {
+    const res = await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      text += decoder.decode(value, { stream: !done });
+      const events = text.split("\n\n");
+      text = events.pop()!;
+      for (const e of events) if (e.startsWith("data: ")) onEvent(JSON.parse(e.slice(6)));
+      if (done) return;
+    }
+  },
 
   skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
   repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),

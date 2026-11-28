@@ -31,7 +31,7 @@ describe("X-ray", () => {
 
     expect(item("~/work/repo/.mcp.json").textContent).toContain("Git tracks this file, so the keys travel with the repo.");
     expect(item("~/work/repo/.mcp.json").textContent).toContain("a: env.A_TOKEN, a: env.B_TOKEN");
-    expect(item("~/work/repo/.mcp.json").querySelector("button")).toBeNull(); // nothing the hub can safely do there
+    expect(item("~/work/repo/.mcp.json").querySelector("button")!.textContent).toBe(" Move keys to .env");
     expect(item("~/hub/mcp-hub.json").textContent).toContain("keys belong in .env");
 
     expect(screen.getByText("Claude Code", { selector: "li div" }).closest("li")!.textContent).toBe("Claude Code ~/.claude.json1 server. Nothing for a sync to change.");
@@ -77,6 +77,28 @@ describe("X-ray", () => {
     await waitFor(() => expect(screen.queryByText("Move to .env")).toBeNull());
     expect(figures()[3]).toBe("2 keysat risk"); // the project file is left for you
     expect(st.calls.filter((c) => c.path === "/api/xray")).toHaveLength(3);
+  });
+
+  it("moves a project file's keys to its .env, and says to replace keys git already has", async () => {
+    const st = installFakeApi();
+    const { user } = renderWithToasts(<Xray />);
+    await user.click(await screen.findByText("Move keys to .env"));
+    expect(await screen.findByText(/^Moved A_A_TOKEN, A_B_TOKEN to ~\/work\/repo\/\.env\. Claude Code fills \$\{VAR\}.*Git still has the old values in its history/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("Move keys to .env")).toBeNull());
+    expect(st.calls).toContainEqual({ method: "POST", path: "/api/xray/move-project-keys", body: { path: "~/work/repo/.mcp.json" } });
+  });
+
+  it("says nothing about history for a file git doesn't track", async () => {
+    const st = installFakeApi();
+    st.xray = { ...st.xray, risks: [{ kind: "project-file", path: "~/p/.mcp.json", keys: ["a: env.T"], tracked: false }] };
+    const handler = (fetch as unknown as { getMockImplementation: () => (i: RequestInfo, init?: RequestInit) => Promise<Response> }).getMockImplementation();
+    (fetch as unknown as { mockImplementation: (f: unknown) => void }).mockImplementation(async (input: RequestInfo, init?: RequestInit) =>
+      String(input) === "/api/xray/move-project-keys"
+        ? new Response(JSON.stringify({ moved: ["A_T"], envPath: "~/p/.env", tracked: false, note: "Note." }), { headers: { "Content-Type": "application/json" } })
+        : handler(input, init));
+    const { user } = renderWithToasts(<Xray />);
+    await user.click(await screen.findByText("Move keys to .env"));
+    expect(await screen.findByText("Moved A_T to ~/p/.env. Note.")).toBeTruthy();
   });
 
   it("keeps the finding when a fix fails", async () => {

@@ -188,3 +188,28 @@ export interface XrayReport {
 
 /** What a server's tool list adds to every conversation (an estimate), or why it couldn't be measured. */
 export type XrayCost = { tools: number; tokens: number } | { error: string };
+
+/** One MCP server checked for a newer version. */
+export interface UpdateItem {
+  id: string;
+  name: string;
+  /** How it's started, as far as updating goes. */
+  kind: "npm-pinned" | "npm" | "uvx" | "other";
+  package?: string;
+  /** Version in use: the pinned one, or the one npx has in its cache. Unknown for uvx. */
+  current?: string;
+  latest?: string;
+  /** What an update does: change the pinned version, or empty a cache so the next start fetches the latest. */
+  action?: "repin" | "clear-npx-cache" | "clear-uv-cache";
+  /** Why there's nothing to do, or what's worth knowing. */
+  note?: string;
+  inHub: boolean;
+  /** Processes of this server running now. An update stops them so the editor starts the new version. */
+  running: number;
+}
+
+/** What `update` reports as it goes. */
+export type UpdateEvent =
+  | { type: "start"; total: number }
+  | { type: "step"; index: number; id: string; ok: boolean; message: string }
+  | { type: "done"; updated: number; failed: number; stopped: number; synced: boolean };

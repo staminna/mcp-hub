@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { FindSkills } from "./FindSkills.tsx";
 import { installFakeApi } from "../test/fakeApi.ts";
@@ -78,6 +78,33 @@ describe("FindSkills", () => {
     await user.click(screen.getByText("Try again"));
     expect(await screen.findByText("Work with PDF files")).toBeTruthy();
     expect(skillCalls(st)).toHaveLength(2);
+  });
+
+  it("shows a big repo 60 skills at a time, and the filter starts again at the first page", async () => {
+    vi.stubGlobal("scrollTo", vi.fn());
+    const many = Array.from({ length: 130 }, (_, i) => ({
+      id: `app-${String(i).padStart(3, "0")}`, repo: "acme/skills", dir: `a/${i}`, name: `app ${i}`,
+      description: i % 2 ? "odd one" : "even one", files: 1, bytes: 10, installed: false,
+    }));
+    installFakeApi({ repoSkills: { "acme/skills": many, "other/skills": [] } });
+    const { user } = renderWithToasts(<FindSkills />);
+    expect(await screen.findByText("app-000")).toBeTruthy();
+    expect(screen.getByText("1–60 of 130")).toBeTruthy();
+    expect(screen.queryByText("app-060")).toBeNull();
+    await user.click(screen.getByText("Next"));
+    expect(screen.getByText("61–120 of 130")).toBeTruthy();
+    expect(screen.getByText("app-060")).toBeTruthy();
+    await user.click(screen.getByText("Next"));
+    expect(screen.getByText("121–130 of 130")).toBeTruthy();
+    expect((screen.getByText("Next") as HTMLButtonElement).disabled).toBe(true);
+    await user.click(screen.getByText("Previous"));
+    expect(screen.getByText("61–120 of 130")).toBeTruthy();
+    // 65 odd ones: two pages, starting from the first
+    await user.type(screen.getByLabelText("Filter skills"), "odd");
+    expect(screen.getByText("1–60 of 65")).toBeTruthy();
+    expect(screen.getByText("app-001")).toBeTruthy();
+    await user.type(screen.getByLabelText("Filter skills"), " zzz");
+    expect(screen.queryByText("Previous")).toBeNull();
   });
 
   it("says so when there are no repos to read", async () => {

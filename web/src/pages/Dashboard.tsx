@@ -4,6 +4,7 @@ import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
 import { ConfirmButton, Empty, Lamp, Loading, PageHeader, Spinner, type Health } from "../components/ui.tsx";
+import { UpdateServers } from "../components/UpdateServers.tsx";
 
 export function Dashboard() {
   const toast = useToast();
@@ -86,6 +87,7 @@ export function Dashboard() {
             <button className="btn btn-ghost" onClick={checkAll} disabled={checkingAll}>
               {checkingAll && <Spinner />} Check health
             </button>
+            <UpdateServers onDone={servers.reload} />
             <button className="btn btn-primary" onClick={() => navigate("#/add")}>Add server</button>
           </>
         }

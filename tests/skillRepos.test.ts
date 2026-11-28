@@ -42,8 +42,10 @@ afterEach(() => {
 });
 
 describe("the list of skill repos", () => {
-  it("is the four known repos, each as owner/name", () => {
-    expect(SKILL_REPOS.map((r) => r.repo)).toEqual(["anthropics/skills", "obra/superpowers", "vercel-labs/agent-skills", "huggingface/skills"]);
+  it("is the known repos, each as owner/name", () => {
+    expect(SKILL_REPOS.map((r) => r.repo)).toEqual([
+      "anthropics/skills", "obra/superpowers", "vercel-labs/agent-skills", "huggingface/skills", "openai/skills", "ComposioHQ/awesome-claude-skills",
+    ]);
     for (const r of SKILL_REPOS) expect(r.label && r.description).toBeTruthy();
   });
 });
@@ -69,6 +71,22 @@ describe("listRepoSkills", () => {
     expect(brief("docx")).toEqual(["docx", "", true, true]);
     expect(brief("blank")).toEqual(["blank", "", false, true]);
     expect(brief("unread")).toEqual(["unread", "", false, false]);
+  });
+
+  it("reads a big repo's skills a few at a time, not all at once", async () => {
+    for (let i = 0; i < 40; i++) add(`skills/s${String(i).padStart(2, "0")}/SKILL.md`, `---\nname: S${i}\n---\n`);
+    let open = 0, most = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: unknown) => {
+      open++;
+      most = Math.max(most, open);
+      await new Promise((r) => setTimeout(r, 1));
+      open--;
+      return fetchMock(input);
+    }));
+    const list = await listRepoSkills(REPO);
+    expect(list).toHaveLength(41);
+    expect(list.find((s) => s.id === "s39")!.name).toBe("S39");
+    expect(most).toBe(16);
   });
 
   it("keeps a listing for ten minutes, so GitHub's hourly limit isn't used up", async () => {

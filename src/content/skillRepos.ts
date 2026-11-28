@@ -16,7 +16,12 @@ export const SKILL_REPOS: SkillRepo[] = [
   { repo: "obra/superpowers", label: "Superpowers", description: "A software development method as skills: planning, tests first, debugging, review." },
   { repo: "vercel-labs/agent-skills", label: "Vercel", description: "Vercel's skills for React, React Native and deploying." },
   { repo: "huggingface/skills", label: "Hugging Face", description: "Skills for the Hugging Face Hub: models, datasets, training, Spaces." },
+  { repo: "openai/skills", label: "OpenAI", description: "OpenAI's skills catalog, written for Codex. Most work in Claude too." },
+  { repo: "ComposioHQ/awesome-claude-skills", label: "Composio", description: "A large community collection, including hundreds of app automations through Composio." },
 ];
+
+/** SKILL.md files read at once: a repo can hold hundreds. */
+const READ_AT_ONCE = 16;
 
 /** A listing or install refused for a reason the user can act on. `status` is the HTTP code to answer with. */
 export class SkillRepoError extends Error {
@@ -87,7 +92,7 @@ async function loadListing(repo: string): Promise<Listing> {
     if (m && SKILL_ID.test(m[2]) && !dirs.has(m[2])) dirs.set(m[2], m[1]);
   }
 
-  const skills = await Promise.all([...dirs].map(async ([id, dir]) => {
+  const read = async ([id, dir]: [string, string]) => {
     const inside = tree.filter((e) => e.type === "blob" && e.path.startsWith(dir + "/"));
     // A SKILL.md that can't be read still lists, by folder name
     const text = await github(rawUrl(repo, `${dir}/SKILL.md`), id).then((r) => r.text()).catch(() => "");
@@ -101,7 +106,10 @@ async function loadListing(repo: string): Promise<Listing> {
       files: inside.length,
       bytes: inside.reduce((n, e) => n + (e.size ?? 0), 0),
     };
-  }));
+  };
+  const all = [...dirs];
+  const skills: Omit<RepoSkill, "installed">[] = [];
+  for (let i = 0; i < all.length; i += READ_AT_ONCE) skills.push(...await Promise.all(all.slice(i, i + READ_AT_ONCE).map(read)));
 
   const listing: Listing = { at: Date.now(), tree, skills: skills.sort((a, b) => a.id.localeCompare(b.id)) };
   skillRepoCache.set(repo, listing);

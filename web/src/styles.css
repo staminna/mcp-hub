@@ -269,6 +269,17 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .risks { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .risks li { display: flex; align-items: center; justify-content: space-between; gap: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 10px 14px; font-size: 13.5px; }
 .risks .keys { color: var(--amber); font-size: 12.5px; margin-top: 2px; }
+/* Update servers: a dialog over the page */
+.overlay { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55); display: grid; place-items: center; z-index: 50; padding: 16px; }
+.dialog { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); padding: 22px 24px; width: min(640px, 100%); max-height: 85vh; overflow: auto; }
+.dialog h2 { margin: 0 0 12px; font-size: 18px; }
+.dialog-actions { justify-content: flex-end; margin-top: 18px; }
+.progress-line { display: flex; align-items: center; gap: 12px; margin: 6px 0 12px; font-size: 13px; }
+.progress-line progress { flex: 1; height: 8px; accent-color: var(--amber); }
+.update-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.update-list li { display: grid; grid-template-columns: 18px minmax(120px, auto) 1fr; gap: 10px; align-items: baseline; }
+.update-list .ok { color: var(--green, #6fbf73); }
+.update-list .bad { color: var(--red); }
 .pager { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 22px; font-size: 13px; }
 .procs { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
 .procs li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 12px; }

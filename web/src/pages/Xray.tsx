@@ -3,6 +3,7 @@ import { api, type TargetName, type XrayCost, type XrayRisk } from "../api.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
 import { Empty, Loading, PageHeader, Spinner, Tag } from "../components/ui.tsx";
+import { UpdateServers } from "../components/UpdateServers.tsx";
 import { cardSvg, count, downloadCard, shareText, some, summarise } from "../xray.ts";
 
 const WHY: Record<XrayRisk["kind"], (r: XrayRisk) => string> = {
@@ -47,6 +48,12 @@ export function Xray() {
     fix(path, async () => { await api.secureFile(editor); return `${path} can now be read only by you.`; });
   const moveKeys = (path: string) =>
     fix(path, async () => { const { moved } = await api.moveKeys(); return `Moved to .env: ${moved.join(", ")}`; });
+  const moveProjectKeys = (path: string) =>
+    fix(path, async () => {
+      const r = await api.moveProjectKeys(path);
+      const rotate = r.tracked ? " Git still has the old values in its history: replace those keys at each service." : "";
+      return `Moved ${r.moved.join(", ")} to ${r.envPath}. ${r.note}${rotate}`;
+    });
 
   if (!report.data) return <Loading label="Reading editors and sessions…" />;
   const r = report.data;
@@ -72,7 +79,10 @@ export function Xray() {
     <div className="page page-wide">
       <PageHeader title="X-ray"
         subtitle={`What this Mac's editors have and what you used, from ${some(r.sessions, "Claude Code session")} in the last ${some(r.days, "day")}. Nothing changes until you click a fix.`}
-        actions={<button className="btn btn-ghost" onClick={measure} disabled={measuring}>{measuring && <Spinner />} {costs ? "Measure again" : "Measure cost"}</button>} />
+        actions={<>
+          <UpdateServers />
+          <button className="btn btn-ghost" onClick={measure} disabled={measuring}>{measuring && <Spinner />} {costs ? "Measure again" : "Measure cost"}</button>
+        </>} />
 
       <section className="xray-card" aria-label="Summary">
         <div className="figures">
@@ -143,6 +153,11 @@ export function Xray() {
               {risk.kind === "open-file" && (
                 <button className="btn btn-ghost btn-sm" disabled={fixing !== null} onClick={() => secure(risk.editor!, risk.path)}>
                   {fixing === risk.path && <Spinner />} Close to other users
+                </button>
+              )}
+              {risk.kind === "project-file" && (
+                <button className="btn btn-ghost btn-sm" disabled={fixing !== null} onClick={() => moveProjectKeys(risk.path)}>
+                  {fixing === risk.path && <Spinner />} Move keys to .env
                 </button>
               )}
               {risk.kind === "hub-file" && (
