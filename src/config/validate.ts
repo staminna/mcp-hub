@@ -27,6 +27,7 @@ export function validateConfig(config: unknown): string[] {
     } else if (typeof s.url !== "string" || !URL.canParse(s.url)) bad("remote server needs a valid url");
     if (s.args !== undefined && !(Array.isArray(s.args) && s.args.every((a) => typeof a === "string"))) bad("args must be a list of strings");
     if (s.env !== undefined && !(isObj(s.env) && Object.values(s.env).every((v) => typeof v === "string"))) bad("env values must be strings");
+    if (s.headers !== undefined && !(isObj(s.headers) && Object.values(s.headers).every((v) => typeof v === "string"))) bad("header values must be strings");
     if (s.targets !== "*" && !(Array.isArray(s.targets) && s.targets.every(isEditor))) {
       bad(`targets must be "*" or a list of editors`);
     }

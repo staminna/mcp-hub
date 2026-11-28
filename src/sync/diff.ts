@@ -47,7 +47,7 @@ export async function computeDiff(
   return entries;
 }
 
-/** Top-level keys that differ, with env broken out per variable (e.g. "env.TOKEN"). */
+/** Top-level keys that differ, with env and headers broken out per name (e.g. "env.TOKEN"). Never values. */
 export function changedFields(
   before: Record<string, unknown>,
   after: Record<string, unknown>
@@ -56,10 +56,10 @@ export function changedFields(
   for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
     const b = before[k], a = after[k];
     if (JSON.stringify(b) === JSON.stringify(a)) continue;
-    if (k === "env" && b && a && typeof b === "object" && typeof a === "object") {
+    if ((k === "env" || k === "headers") && b && a && typeof b === "object" && typeof a === "object") {
       const be = b as Record<string, unknown>, ae = a as Record<string, unknown>;
       for (const e of new Set([...Object.keys(be), ...Object.keys(ae)])) {
-        if (be[e] !== ae[e]) out.push(`env.${e}${e in be ? (e in ae ? "" : " (removed)") : " (new)"}`);
+        if (be[e] !== ae[e]) out.push(`${k}.${e}${e in be ? (e in ae ? "" : " (removed)") : " (new)"}`);
       }
     } else {
       out.push(k);

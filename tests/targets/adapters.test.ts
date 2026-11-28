@@ -92,6 +92,25 @@ describe("TargetAdapter server conversion", () => {
     expect(a.toSerializedServer(server({ transport: "sse", url: "http://x", command: "ignored" }))).toEqual({ url: "http://x" });
     expect(a.toSerializedServer(server({ transport: "sse", url: undefined }))).toEqual({});
   });
+  it("writes a remote server's headers next to its url, and no headers for a command", () => {
+    const headers = { Authorization: "Bearer k" };
+    expect(a.toSerializedServer(server({ transport: "streamable-http", url: "https://x/mcp", headers }))).toEqual({ url: "https://x/mcp", headers });
+    expect(a.toSerializedServer(server({ transport: "sse", url: "https://x/sse", headers: {} }))).toEqual({ url: "https://x/sse" });
+    expect(a.toSerializedServer(server({ headers }))).toEqual({ command: "node", args: ["server.js"] });
+    expect(getAdapter("vscode").toSerializedServer(server({ transport: "streamable-http", url: "https://x/mcp", headers })))
+      .toEqual({ type: "http", url: "https://x/mcp", headers });
+    expect(getAdapter("claude-code").toSerializedServer(server({ transport: "sse", url: "https://x/sse", headers })))
+      .toEqual({ type: "sse", url: "https://x/sse", headers });
+  });
+  it("reads an editor's headers back, text values only", () => {
+    const read = (headers: unknown) => a.fromSerializedServer("r", { url: "https://r", headers } as never).headers;
+    expect(read({ Authorization: "Bearer k", "X-Count": 3, "X-Team": "a" })).toEqual({ Authorization: "Bearer k", "X-Team": "a" });
+    expect(read({ "X-Count": 3 })).toBeUndefined();
+    expect(read("Authorization: k")).toBeUndefined();
+    expect(read(undefined)).toBeUndefined();
+    // a command has no headers, whatever the editor's entry says
+    expect(a.fromSerializedServer("c", { command: "c", headers: { A: "b" } }).headers).toBeUndefined();
+  });
   it("converts back to hub servers", () => {
     expect(a.fromSerializedServer("x", { command: "c", args: ["a"], cwd: "/d", env: { E: "1" }, disabled: true, disabledTools: ["t"] }))
       .toEqual({ id: "x", name: "x", transport: "stdio", command: "c", args: ["a"], cwd: "/d", env: { E: "1" }, disabled: true, disabledTools: ["t"] });

@@ -5,10 +5,10 @@ import { setPrefill } from "../prefill.ts";
 import { useToast } from "../toast.tsx";
 import { Empty, Loading, PageHeader, Pager, Spinner } from "../components/ui.tsx";
 
-type Tab = "registry" | "official" | "npm" | "running";
+type Tab = "official" | "npm" | "running";
 
+// The list of public servers is the official MCP Registry; npm is a second place to search
 const TABS: [Tab, string][] = [
-  ["registry", "Popular"],
   ["official", "MCP Registry"],
   ["npm", "Search npm"],
   ["running", "Running on this Mac"],
@@ -40,14 +40,14 @@ function addFrom(r: DiscoveryResult) {
   const name = shortName(r.name);
   setPrefill(r.source === "official"
     // The hub already worked out how to launch it (package or URL) and which variables it needs
-    ? { name, description: r.description, transport: r.transport, command: r.command, args: r.args, url: r.url, env: r.env, targets: "*" }
+    ? { name, description: r.description, transport: r.transport, command: r.command, args: r.args, url: r.url, headers: r.headers, env: r.env, targets: "*" }
     : { name, description: r.description, transport: "stdio", command: "npx", args: ["-y", r.name], targets: "*" });
   navigate("#/add");
 }
 
 export function Discover() {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>("registry");
+  const [tab, setTab] = useState<Tab>("official");
   const [results, setResults] = useState<Partial<Record<Tab, Results>>>({});
   const [loading, setLoading] = useState(false);
   const [queries, setQueries] = useState({ npm: "mcp-server", official: "" });
@@ -65,8 +65,7 @@ export function Discover() {
         const p = await api.discoverOfficial(q, cursors[page - 1]);
         r = { items: p.results, q, page, cursors: [...cursors.slice(0, page), p.nextCursor], hasNext: !!p.nextCursor, summary: `Page ${page}` };
       } else {
-        const items = t === "registry" ? await api.discoverRegistry() : await api.discoverRunning();
-        r = { items, q, page, cursors, hasNext: false, summary: "" };
+        r = { items: await api.discoverRunning(), q, page, cursors, hasNext: false, summary: "" };
       }
       setResults((x) => ({ ...x, [t]: r }));
     } catch (err) {

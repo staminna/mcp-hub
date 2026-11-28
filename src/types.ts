@@ -20,6 +20,8 @@ export interface McpServer {
   cwd?: string;
   url?: string;
   env?: Record<string, string>;
+  /** HTTP headers sent to a remote server (e.g. Authorization). Keys go in as ${VAR}, like env. */
+  headers?: Record<string, string>;
   tags: string[];
   disabled: boolean;
   disabledTools?: string[];
@@ -79,8 +81,8 @@ export interface DiffEntry {
 
 export interface DiscoveryResult {
   name: string;
-  /** "registry" is the hub's own short Popular list; "official" is the public MCP Registry. */
-  source: "npm" | "process" | "registry" | "official";
+  /** "official" is the public MCP Registry (registry.modelcontextprotocol.io). */
+  source: "npm" | "process" | "official";
   description?: string;
   command?: string;
   args?: string[];
@@ -88,6 +90,8 @@ export interface DiscoveryResult {
   url?: string;
   /** ${VAR} references for the variables the server says it needs. Values live in .env. */
   env?: Record<string, string>;
+  /** Headers a remote server says it requires, with ${VAR} where a key goes. */
+  headers?: Record<string, string>;
   /** The project's own page. Always http(s). */
   link?: string;
   installCommand?: string;
@@ -125,3 +129,62 @@ export interface RepoSkill {
   bytes: number;
   installed: boolean;
 }
+
+/** One MCP server as this machine has it, across every editor. */
+export interface XrayServer {
+  id: string;
+  /** As the first editor that has it names it. */
+  name: string;
+  /** Editors whose config file holds it. */
+  editors: TargetName[];
+  /** Also in mcp-hub.json. */
+  inHub: boolean;
+  /** Tool calls seen in Claude Code sessions in the window. */
+  calls: number;
+  /** How many projects those calls came from. */
+  projects: number;
+  /** Day of the latest call (YYYY-MM-DD), if there was one. */
+  lastUsed?: string;
+}
+
+/** An editor's config file as the X-ray found it. */
+export interface XrayEditor {
+  name: TargetName;
+  label: string;
+  /** With ~ for the home folder. */
+  path: string;
+  servers: number;
+  /** Changes a sync would still make here. */
+  pending: number;
+  /** Servers here that the hub doesn't manage. */
+  unmanaged: number;
+  /** Set when the file couldn't be read. */
+  error?: string;
+}
+
+export interface XrayRisk {
+  /** A file other users of this Mac can read, a project file, or mcp-hub.json itself. */
+  kind: "open-file" | "project-file" | "hub-file";
+  /** With ~ for the home folder. */
+  path: string;
+  /** Where each literal key sits, e.g. "github: env.GITHUB_TOKEN". Never the values. */
+  keys: string[];
+  /** open-file: the editor, so its file can be closed to other users. */
+  editor?: TargetName;
+  /** project-file: git tracks the file, so the keys travel with the repo. */
+  tracked?: boolean;
+}
+
+/** What this machine's editors have, what was used, and what's at risk. Names and counts only. */
+export interface XrayReport {
+  /** How many days of sessions were read. */
+  days: number;
+  /** Claude Code session files read. */
+  sessions: number;
+  servers: XrayServer[];
+  editors: XrayEditor[];
+  risks: XrayRisk[];
+}
+
+/** What a server's tool list adds to every conversation (an estimate), or why it couldn't be measured. */
+export type XrayCost = { tools: number; tokens: number } | { error: string };

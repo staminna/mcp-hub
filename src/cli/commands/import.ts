@@ -57,6 +57,7 @@ export async function importCommand(options: {
           cwd: partial.cwd,
           url: partial.url,
           env: partial.env,
+          headers: partial.headers,
           tags: [],
           disabled: !!partial.disabled,
           disabledTools: partial.disabledTools,

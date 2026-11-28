@@ -68,6 +68,24 @@ describe("servers API", () => {
     expect(read(HUB_ENV_PATH)).toContain(`GH_GITHUB_TOKEN=${token}`);
   });
 
+  it("moves a key typed into a header out of mcp-hub.json, on create and on edit", async () => {
+    const remote = { name: "Acme", transport: "streamable-http", url: "https://acme.example/mcp" };
+    const made = await api("POST", "/api/servers", { ...remote, headers: { Authorization: "Bearer first-key-1234", "x-api-key": "${ACME_KEY}", Accept: "application/json" } });
+    expect(made.json.headers).toEqual({ Authorization: "${ACME_AUTHORIZATION}", "x-api-key": "${ACME_KEY}", Accept: "application/json" });
+    expect(read(HUB_ENV_PATH)).toContain("ACME_AUTHORIZATION=Bearer first-key-1234");
+
+    // editing the server and typing a new key: same treatment, and the old value is replaced
+    const edited = await api("PUT", "/api/servers/acme", { ...remote, headers: { Authorization: "Bearer second-key-5678" }, env: { ACME_TOKEN: "tok_abcdefgh" } });
+    expect(edited.json).toMatchObject({ id: "acme", headers: { Authorization: "${ACME_AUTHORIZATION}" }, env: { ACME_TOKEN: "${ACME_ACME_TOKEN}" } });
+    const env = read(HUB_ENV_PATH);
+    expect(env).toContain("ACME_AUTHORIZATION=Bearer second-key-5678");
+    expect(env).not.toContain("first-key-1234");
+    expect(env).toContain("ACME_ACME_TOKEN=tok_abcdefgh");
+    const saved = read(HUB_CONFIG_PATH);
+    for (const secret of ["first-key-1234", "second-key-5678", "tok_abcdefgh"]) expect(saved).not.toContain(secret);
+    expect((await api("GET", "/api/secrets")).json.find((v: any) => v.name === "ACME_AUTHORIZATION")).toEqual({ name: "ACME_AUTHORIZATION", source: "env-file", usedBy: ["acme"] });
+  });
+
   it("replaces a server on PUT, so cleared fields are removed", async () => {
     await api("PUT", "/api/servers/alpha", { name: "Alpha", command: "node", cwd: "/somewhere" });
     const r = await api("PUT", "/api/servers/alpha", { name: "Alpha 2", command: "node", id: "ignored" });
@@ -137,6 +155,34 @@ describe("targets and sync API", () => {
     expect(r.json).toHaveLength(8);
   });
 
+  it("syncs a remote server's headers with the key filled in, names them in the diff, and holds back while the key is missing", async () => {
+    const cursor = getAdapter("cursor");
+    await saveConfig(config([server({
+      id: "acme", transport: "streamable-http", command: undefined, args: undefined, url: "https://acme.example/mcp",
+      headers: { Authorization: "Bearer ${ACME_KEY}", "X-New": "1" }, targets: ["cursor"],
+    })]));
+    const before = { mcpServers: { acme: { url: "https://acme.example/mcp", headers: { Authorization: "Bearer old-header-value-000", "X-Old": "1" } } } };
+    write(cursor.configPath, before);
+
+    // no value for ACME_KEY yet: nothing is written, and the placeholder never reaches the editor
+    const held = await api("POST", "/api/targets/cursor/sync");
+    expect(held.json.skipped).toEqual([{ id: "acme", missing: ["ACME_KEY"] }]);
+    expect(readJson(cursor.configPath)).toEqual(before);
+
+    write(HUB_ENV_PATH, "ACME_KEY=sentinel-header-value-789\n");
+    const diff = await api("GET", "/api/sync/diff");
+    expect(diff.text).not.toContain("sentinel-header-value-789");
+    expect(diff.text).not.toContain("old-header-value-000");
+    expect(diff.json.targets.find((t: any) => t.name === "cursor").servers).toEqual([
+      { id: "acme", action: "update", fields: ["headers.Authorization", "headers.X-Old (removed)", "headers.X-New (new)"] },
+    ]);
+
+    expect((await api("POST", "/api/targets/cursor/sync")).json.updated).toEqual(["acme"]);
+    expect(readJson(cursor.configPath).mcpServers.acme).toEqual({
+      url: "https://acme.example/mcp", headers: { Authorization: "Bearer sentinel-header-value-789", "X-New": "1" },
+    });
+  });
+
   it("diffs every target with ids and field names, never values", async () => {
     write(HUB_ENV_PATH, "ALPHA_TOKEN=sentinel-token-value-123\n");
     await saveConfig(config([
@@ -190,9 +236,7 @@ describe("import API", () => {
 });
 
 describe("discover API", () => {
-  it("serves the registry, npm search and running processes", async () => {
-    expect((await api("GET", "/api/discover/registry")).json.length).toBeGreaterThan(0);
-    expect((await api("GET", "/api/discover/registry?q=github")).json).toHaveLength(1);
+  it("serves npm search and running processes", async () => {
     expect(Array.isArray((await api("GET", "/api/discover/running")).json)).toBe(true);
     const orig = globalThis.fetch;
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {

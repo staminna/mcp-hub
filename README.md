@@ -1,7 +1,8 @@
 # MCP Hub
 
-One list of MCP servers (`mcp-hub.json`) synced into every editor's config, plus a
-dashboard to find new servers and skills and to browse and edit your skills and memories.
+One list of MCP servers (`mcp-hub.json`) synced into every editor's config, an X-ray of
+what your editors really have and use, and a dashboard to find new servers and skills and
+to browse and edit your skills and memories.
 
 ![Servers page: each row is a server, each column an editor; dots show where it syncs](docs/screenshots/servers.jpg)
 
@@ -21,7 +22,7 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 381 tests (backend + dashboard)
+npm test                # 437 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
@@ -49,7 +50,8 @@ The HTML report is written to `coverage/`.
 | `targets` | List editors: `●` on, `○` off, and whether each config file exists |
 | `targets enable <ide>` / `targets disable <ide>` | Turn an editor on or off. Off editors are skipped by `sync`, `diff`, Sync all and auto-sync; their files are left as they are |
 | `health [name]` | Start each server and check it answers MCP `initialize` |
-| `discover --npm \| --running` | Find MCP servers (`--npm` prints the first 20; the dashboard pages through all of them) |
+| `xray [--cost] [--days n] [--json]` | What every editor on this machine has, what you used, what's at risk. Read-only, and works without an `mcp-hub.json`. `--cost` also starts each server to size its tool list |
+| `discover [word] [--npm \| --running]` | Find MCP servers in the official MCP Registry, or on npm with `--npm`. Prints the first 20; add a word to narrow it down, or page through them all in the dashboard |
 | `skills list \| show <name>` | `~/.claude/skills`, `~/.gemini/skills` |
 | `memories list [--project p] \| show <file>` | `~/.claude/projects/*/memory` |
 | `serve [--port 3847] [--auto-sync \| --no-watch]` | Web dashboard at http://localhost:3847. Watches `mcp-hub.json` and `.env`: by default it reports what a sync would change and writes nothing; `--auto-sync` syncs on save, only once the config is valid |
@@ -57,7 +59,7 @@ The HTML report is written to `coverage/`.
 ## Dashboard
 
 ```bash
-npm run build              # builds the CLI and the dashboard (web/ → dist/web)
+npm run build              # empties dist/, then builds the CLI and the dashboard (web/ → dist/web)
 npm run dev -- serve       # http://localhost:3847
 ```
 
@@ -133,20 +135,70 @@ can be added in one go.
 | **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
 | **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
-| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: popular servers, the MCP Registry and npm search page by page, running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
-| **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | |
+| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: the official MCP Registry and npm, page by page; running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
+| **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | **X-ray**: what the editors have, what you used, what it costs and what's at risk<br>![X-ray](docs/screenshots/xray.jpg) |
+
+### X-ray
+
+The X-ray looks at the machine, not at the hub: it reads every editor's config file
+directly, so it works before you've made an `mcp-hub.json`. It answers four questions.
+
+| Question | How it's answered |
+|---|---|
+| What do my editors have? | Every server in every editor's file, with the editors that hold it |
+| What did I actually use? | Tool calls per server in Claude Code's own session files, last 30 days (`--days`). A call repeated in a resumed session counts once |
+| What does it cost? | On request, each server is started and asked for its tool list; the size of that list is turned into tokens at four characters each. An estimate |
+| What's at risk? | Keys in `mcp-hub.json`; editor files with keys that other users of the Mac can read; keys in a project's `.mcp.json`, `.cursor/mcp.json` or `.vscode/mcp.json`, flagged when git tracks the file |
+
+- **It only reads.** Names and counts leave the hub process; key values and session
+  content never do. Only Claude Code's sessions are read, so use in other editors isn't
+  counted.
+- **Fixes are one click each** and are things the hub already does safely: close a file to
+  other users, move keys from `mcp-hub.json` to `.env`, review what a sync would change.
+- **It doesn't remove servers.** Switching a server off in the hub stops it being synced;
+  an editor that already has it keeps it until you take it out of that editor's file.
+- **The card** ("Copy as text", "Download card") carries numbers only: no server names,
+  paths or keys.
 
 **Remove** on the Servers page (and on a server's own page) takes the server out of
 `mcp-hub.json` after a second click. Editors that already have it keep their copy, because
 sync never removes anything from an editor.
 
-**Find servers** has four tabs. *Popular* is a short fixed list. *MCP Registry* pages
-through the official public registry (`registry.modelcontextprotocol.io`), 100 servers at a
-time, with a search box. *Search npm* does the same over npm, 250 at a time. Those are the
-most each source gives in one request. "Use this" opens the Add form filled in: an npm,
-PyPI or Docker package becomes `npx`, `uvx` or `docker run`, a remote server becomes its
-URL, and the variables a server says it needs go in as `${NAME}` references for you to set
+**Find servers** opens on *MCP Registry*: the official public registry
+(`registry.modelcontextprotocol.io`) is the hub's list of public servers, 100 at a time,
+with a search box (try `modelcontextprotocol` for the reference servers). *Search npm* does
+the same over npm, 250 at a time. Those are the most each source gives in one request.
+*Running on this Mac* lists MCP processes already running.
+
+"Use this" opens the Add form filled in: an npm, PyPI or Docker package becomes `npx`,
+`uvx` or `docker run`, a remote server becomes its URL plus the headers it says it
+requires, and the variables or keys it needs go in as `${NAME}` references for you to set
 under Secrets. Nothing is added until you save.
+
+### Remote servers that need a key
+
+A server reached by URL can have `headers`, written like `env`:
+
+```json
+{
+  "id": "acme",
+  "transport": "streamable-http",
+  "url": "https://acme.example/mcp",
+  "headers": { "Authorization": "Bearer ${ACME_KEY}" }
+}
+```
+
+- The key itself lives in `.env` (`ACME_KEY=…`), set on the **Secrets** page. Sync and the
+  health check fill it in; a server whose key isn't set yet is held back, never written
+  with the placeholder.
+- In the Add and Edit forms it's the **Headers** box, one `Name: value` per line. A key
+  typed or pasted there is moved to `.env` when you save, as `<SERVER>_<HEADER>`.
+- From the MCP Registry, only headers a server marks as required are filled in. Add an
+  optional one by hand if you want to use a key instead of signing in.
+- `import` keeps the headers an editor already has, so a later sync doesn't write the
+  server back without its key.
+- Editors get `"headers"` next to `"url"`. Claude Desktop, which only runs commands, gets
+  them as `--header "Name: value"` on the `mcp-remote` bridge.
 
 **Find skills** has one tab per public GitHub repo (`anthropics/skills`,
 `obra/superpowers`, `vercel-labs/agent-skills`, `huggingface/skills`). It lists every skill
@@ -186,7 +238,9 @@ else) is caught before an auto-sync writes anything.
   To remove a server from an editor, edit that editor's config.
 - **Secrets live in `.env`** (gitignored), referenced as `${VAR}` in `mcp-hub.json`
   (committed). Sync and health resolve them; a server with a missing var is **skipped**,
-  never written with a placeholder. `import` moves detected secrets to `.env` automatically.
+  never written with a placeholder. The same goes for a remote server's `headers`.
+  `import`, and adding or editing a server in the dashboard, move detected secrets to `.env`
+  automatically.
   See `.env.example` for the variable names.
 - **Sync refuses to run from an empty hub** (e.g. `mcp-hub.json` not found).
 - **Editors you turn off are never written**, not even with `sync --target <ide>`; turn
@@ -210,5 +264,6 @@ else) is caught before an auto-sync writes anything.
   60 anonymous requests an hour; each repo's list is kept for 10 minutes to stay under it.
 - Everything from the MCP Registry is treated as untrusted text: links are http(s) only,
   and a package whose name could pass as a command flag gets no "Use this" button.
-- The hub folder defaults to this project; override with `MCP_HUB_HOME`.
+- The hub folder (`mcp-hub.json`, `.env`) is this project when you run from a clone, and
+  `~/.mcp-hub` when the hub is installed as a package; override with `MCP_HUB_HOME`.
 - Always run `diff` before `sync`.

@@ -46,6 +46,14 @@ describe("resolveServer", () => {
     expect(s.args).toEqual(["--key=secret"]);
   });
 
+  it("fills ${VAR} in headers too, and reports a missing one", () => {
+    const remote = server({ transport: "streamable-http", url: "https://r", headers: { Authorization: "Bearer ${KEY}", Accept: "text/plain", "X-Team": "${TEAM}" } });
+    const { server: s, missing } = resolveServer(remote, { KEY: "k-123" });
+    expect(s.headers).toEqual({ Authorization: "Bearer k-123", Accept: "text/plain", "X-Team": "${TEAM}" });
+    expect(missing).toEqual(["TEAM"]);
+    expect(remote.headers!.Authorization).toBe("Bearer ${KEY}");
+  });
+
   it("reports each missing or empty var once and leaves the reference", () => {
     const { server: s, missing } = resolveServer(server({ env: { A: "${NOPE}", B: "${NOPE}", C: "${EMPTY}" } }), { EMPTY: "" });
     expect(missing).toEqual(["NOPE", "EMPTY"]);
@@ -89,6 +97,21 @@ describe("detectSecrets", () => {
 
   it("returns nothing for servers without env", () => {
     expect(detectSecrets(server())).toEqual([]);
+    expect(detectSecrets(server(), "headers")).toEqual([]);
+  });
+
+  it("finds keys in headers by the header's name, and leaves ordinary headers alone", () => {
+    const found = detectSecrets(server({
+      env: { GITHUB_TOKEN: "ghp_abcdefgh" },
+      headers: {
+        Authorization: "Bearer abcdefgh",
+        "x-api-key": "k_12345678",
+        Cookie: "session=abcdefgh",
+        Accept: "application/json",
+        "X-Ref": "Bearer ${ALREADY}",
+      },
+    }), "headers");
+    expect(found.map((f) => f.key)).toEqual(["Authorization", "x-api-key", "Cookie"]);
   });
 });
 
@@ -104,11 +127,35 @@ describe("extractSecrets", () => {
     expect(out.servers[1].env).toEqual({ MODE: "x" });
     expect(out.servers[2].env).toBeUndefined();
   });
+
+  it("moves a header's key to .env too, under a name made from the header", () => {
+    const acme = server({
+      id: "acme-api", transport: "streamable-http", url: "https://acme.example/mcp",
+      env: { ACME_TOKEN: "tok_12345678" },
+      headers: { Authorization: "Bearer abcdefgh", "x-api-key": "k_12345678", Accept: "application/json" },
+    });
+    const { config: out, extracted } = extractSecrets(config([acme]));
+    expect(extracted).toEqual({
+      ACME_API_ACME_TOKEN: "tok_12345678",
+      ACME_API_AUTHORIZATION: "Bearer abcdefgh",
+      ACME_API_X_API_KEY: "k_12345678",
+    });
+    expect(out.servers[0].env).toEqual({ ACME_TOKEN: "${ACME_API_ACME_TOKEN}" });
+    expect(out.servers[0].headers).toEqual({
+      Authorization: "${ACME_API_AUTHORIZATION}", "x-api-key": "${ACME_API_X_API_KEY}", Accept: "application/json",
+    });
+    expect(acme.headers!.Authorization).toBe("Bearer abcdefgh"); // the original isn't changed
+  });
 });
 
 describe("listSecretVars", () => {
   it("handles servers with no env or args", () => {
     const vars = listSecretVars(config([server({ id: "bare", env: undefined, args: undefined }), server({ id: "u", args: ["${TOK}"] })]), {});
     expect(vars).toEqual([expect.objectContaining({ name: "TOK", usedBy: ["u"] })]);
+  });
+
+  it("lists a variable a header uses, so it can be set under Secrets", () => {
+    const vars = listSecretVars(config([server({ id: "acme", headers: { Authorization: "Bearer ${ACME_KEY}" } })]), {});
+    expect(vars).toEqual([{ name: "ACME_KEY", source: "missing", usedBy: ["acme"] }]);
   });
 });

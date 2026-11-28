@@ -3,7 +3,6 @@ import { route } from "../route.js";
 import { searchNpm } from "../../discovery/npm.js";
 import { searchOfficialRegistry } from "../../discovery/official.js";
 import { findRunningMcpProcesses } from "../../discovery/process.js";
-import { searchRegistry } from "../../discovery/registry.js";
 
 const router = Router();
 
@@ -28,13 +27,6 @@ router.get("/official", route(async (req, res) => {
 // GET /api/discover/running
 router.get("/running", route(async (_req, res) => {
   const results = await findRunningMcpProcesses();
-  res.json(results);
-}));
-
-// GET /api/discover/registry
-router.get("/registry", route(async (req, res) => {
-  const query = req.query.q as string | undefined;
-  const results = searchRegistry(query);
   res.json(results);
 }));
 

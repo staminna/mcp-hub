@@ -39,6 +39,27 @@ describe("ClaudeDesktopAdapter (claude_desktop_config.json)", () => {
     expect(adapter.toSerializedServer(srv({ transport: "sse" }))).toEqual({});
   });
 
+  it("passes a remote server's headers to mcp-remote, and reads them back", () => {
+    const http = srv({ transport: "streamable-http", url: "https://acme.example/mcp", headers: { Authorization: "Bearer k-123", "X-Team": "a:b" } });
+    const written = adapter.toSerializedServer(http);
+    expect(written).toEqual({
+      command: "npx",
+      args: ["-y", "mcp-remote", "https://acme.example/mcp", "--header", "Authorization: Bearer k-123", "--header", "X-Team: a:b"],
+    });
+    expect(adapter.fromSerializedServer("acme", written)).toMatchObject({
+      transport: "streamable-http", url: "https://acme.example/mcp", headers: { Authorization: "Bearer k-123", "X-Team": "a:b" },
+    });
+    // no headers: none are invented
+    expect(adapter.fromSerializedServer("plain", { command: "npx", args: ["-y", "mcp-remote", "https://u"] }).headers).toBeUndefined();
+  });
+
+  it("keeps a bridge with flags it doesn't understand as the npx command it is", () => {
+    for (const extra of [["--transport", "sse-only"], ["--header"], ["--header", "no colon here"], ["--header", ": empty name"], ["--header", "A: b", "--debug"]]) {
+      const s = { command: "npx", args: ["-y", "mcp-remote", "https://u", ...extra] };
+      expect(adapter.fromSerializedServer("s", s)).toMatchObject({ transport: "stdio", command: "npx", args: s.args });
+    }
+  });
+
   it("leaves other npx servers alone", () => {
     for (const s of [
       { command: "npx", args: ["-y", "ssh-mcp", "--host=h"] },

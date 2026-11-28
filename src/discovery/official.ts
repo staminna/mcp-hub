@@ -15,13 +15,20 @@ interface RegistryPackage {
   environmentVariables?: Array<{ name?: string; isRequired?: boolean; isSecret?: boolean }>;
 }
 
+interface RegistryHeader {
+  name?: string;
+  /** A fixed value, or a template such as "Bearer {api_key}". */
+  value?: string;
+  isRequired?: boolean;
+}
+
 export interface RegistryServer {
   name: string;
   description?: string;
   websiteUrl?: string;
   repository?: { url?: string };
   packages?: RegistryPackage[];
-  remotes?: Array<{ type?: string; url?: string }>;
+  remotes?: Array<{ type?: string; url?: string; headers?: RegistryHeader[] }>;
 }
 
 /** How to start each kind of package. Other kinds (nuget, mcpb…) have no one-line launcher. */
@@ -35,6 +42,37 @@ const isHttp = (u: unknown): u is string => typeof u === "string" && /^https?:\/
 // A package name becomes a command argument: one word that can't be read as a flag
 const isPackageId = (id: unknown): id is string => typeof id === "string" && /^[^\s-]\S*$/.test(id);
 const isEnvName = (n: unknown): n is string => typeof n === "string" && /^[A-Za-z_][A-Za-z0-9_]*$/.test(n);
+const isHeaderName = (n: unknown): n is string => typeof n === "string" && /^[A-Za-z0-9!#$%&'*+.^_`|~-]+$/.test(n);
+// One short line of plain text: a header value must never carry a line break
+const isHeaderValue = (v: string) => v.length <= 500 && /^[\x20-\x7E]*$/.test(v);
+const asVarName = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+/** What a server's variables start with: "ai.hiapi/mcp" → HIAPI, "com.acme/weather-api" → WEATHER_API. */
+function varPrefix(name: string): string {
+  const [last, owner = ""] = name.split("/").reverse();
+  // Plenty of entries are just ".../mcp": the owner says more than "mcp" does
+  const base = asVarName(/^(mcp|server|api|mcp-server)$/i.test(last) ? owner.split(".").pop()! : last);
+  return /^[A-Z]/.test(base) ? base : ["MCP", base].filter(Boolean).join("_");
+}
+
+/**
+ * The headers a remote server says it requires, with a ${VAR} wherever a key goes:
+ * the value is set under Secrets and lives in .env, never in the server list.
+ * Optional headers are left out: sync holds a server back until every ${VAR} has a value.
+ */
+function requiredHeaders(name: string, headers: unknown): Record<string, string> | undefined {
+  const prefix = varPrefix(name);
+  const out: Record<string, string> = {};
+  for (const h of (Array.isArray(headers) ? headers : []) as RegistryHeader[]) {
+    if (!h?.isRequired || !isHeaderName(h.name)) continue;
+    // "Bearer {api_key}" keeps its fixed part; each {placeholder} becomes a variable
+    const value = typeof h.value === "string" && h.value
+      ? h.value.replace(/\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (_m, v: string) => `\${${prefix}_${asVarName(v)}}`)
+      : `\${${prefix}_${asVarName(h.name)}}`;
+    if (isHeaderValue(value)) out[h.name] = value;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
 
 /**
  * A registry entry as something the Add form can take. A package wins over a remote
@@ -64,7 +102,9 @@ export function toDiscoveryResult(s: RegistryServer): DiscoveryResult {
   }
 
   const remote = (s.remotes ?? []).find((r) => isHttp(r.url) && (r.type === "streamable-http" || r.type === "sse"));
-  if (remote) return { ...base, transport: remote.type as TransportType, url: remote.url };
+  if (remote) {
+    return { ...base, transport: remote.type as TransportType, url: remote.url, headers: requiredHeaders(s.name, remote.headers) };
+  }
   return base;
 }
 

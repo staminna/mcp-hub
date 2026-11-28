@@ -65,7 +65,7 @@ describe("isWatched", () => {
 describe("validateConfig", () => {
   it("accepts a good config", () => {
     expect(validateConfig(good())).toEqual([]);
-    expect(validateConfig(config([server({ id: "r", transport: "sse", command: undefined, url: "https://r", targets: ["cursor"], env: { A: "b" } })]))).toEqual([]);
+    expect(validateConfig(config([server({ id: "r", transport: "sse", command: undefined, url: "https://r", targets: ["cursor"], env: { A: "b" }, headers: { Authorization: "Bearer ${R_KEY}" } })]))).toEqual([]);
   });
 
   it("names every problem a half-finished edit can leave", () => {
@@ -79,6 +79,8 @@ describe("validateConfig", () => {
         { id: "a", name: "a", transport: "http", targets: "*" },
         { id: "u", name: "u", transport: "streamable-http", url: "not a url", targets: ["nope"] },
         { id: "v", name: "v", transport: "stdio", command: "npx", args: [1], env: { K: 2 }, targets: "*" },
+        { id: "w", name: "w", transport: "sse", url: "https://w", headers: ["Authorization: k"], targets: "*" },
+        { id: "y", name: "y", transport: "sse", url: "https://y", headers: { "X-Count": 3 }, targets: "*" },
       ],
     });
     expect(problems).toEqual([
@@ -92,6 +94,8 @@ describe("validateConfig", () => {
       'u: targets must be "*" or a list of editors',
       "v: args must be a list of strings",
       "v: env values must be strings",
+      "w: header values must be strings",
+      "y: header values must be strings",
     ]);
     expect(validateConfig({ servers: [], settings: { disabledTargets: ["cursor"] } })).toEqual([]);
     expect(validateConfig({ servers: [], settings: { disabledTargets: ["nope"] } })).toEqual([

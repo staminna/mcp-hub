@@ -9,6 +9,7 @@ import { targetsListCommand, targetsEnableCommand, targetsDisableCommand } from 
 import { backupCommand } from "./commands/backup.js";
 import { healthCommand } from "./commands/health.js";
 import { discoverCommand } from "./commands/discover.js";
+import { xrayCommand } from "./commands/xray.js";
 import { serveCommand } from "./commands/serve.js";
 import { deployCommand } from "./commands/deploy.js";
 import {
@@ -108,9 +109,17 @@ export function createCLI(): Command {
     .action(healthCommand);
 
   program
-    .command("discover")
-    .description("Discover MCP servers")
-    .option("--npm", "Search npm registry")
+    .command("xray")
+    .description("What your editors have, what you used, what it costs and what's at risk (read-only)")
+    .option("--cost", "Also measure each server's tools (starts every server)")
+    .option("--days <n>", "How many days of Claude Code sessions to read", "30")
+    .option("--json", "Output as JSON")
+    .action(xrayCommand);
+
+  program
+    .command("discover [query]")
+    .description("Find MCP servers in the official MCP Registry")
+    .option("--npm", "Search npm instead")
     .option("--running", "Find running MCP processes")
     .action(discoverCommand);
 

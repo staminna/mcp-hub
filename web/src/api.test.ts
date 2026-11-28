@@ -22,11 +22,15 @@ describe("api client", () => {
     expect((await api.discoverNpm("a b", 2)).results).toHaveLength(0);
     expect((await api.discoverOfficial("wea ther")).results).toHaveLength(0);
     expect((await api.discoverOfficial("", "0")).results).toHaveLength(1);
+    expect((await api.xray()).servers).toHaveLength(3);
+    expect(Object.keys(await api.xrayCost())).toEqual(["fetch", "theirs", "slow"]);
+    expect(await api.secureFile("cursor")).toEqual({ ok: true });
+    expect(await api.moveKeys()).toEqual({ moved: ["GH_GITHUB_TOKEN"] });
+    expect(st.calls.find((c) => c.path === "/api/xray/secure-file")!.body).toEqual({ editor: "cursor" });
     expect(await api.skillRepos()).toHaveLength(2);
     expect(await api.repoSkills("acme/skills")).toHaveLength(3);
     expect(await api.installSkill("acme/skills", "pdf")).toEqual({ id: "pdf", path: "~/.claude/skills/pdf", files: 12 });
     expect(await api.discoverRunning()).toHaveLength(1);
-    expect(await api.discoverRegistry()).toHaveLength(1);
     expect((await api.importFrom("cursor")).logs).toHaveLength(2);
     expect(await api.listContent("skills")).toHaveLength(2);
     expect(await api.listContent("memories")).toHaveLength(2);

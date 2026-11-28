@@ -133,6 +133,7 @@ async function checkHttp(server: McpServer, timeoutMs: number): Promise<HealthRe
     const response = await fetch(server.url, {
       method: "POST",
       headers: {
+        ...server.headers, // the server's own (a key, say), already filled in from .env
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
       },

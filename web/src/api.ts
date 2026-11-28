@@ -8,9 +8,14 @@ import type {
   SkillRepo,
   RepoSkill,
   TargetName,
+  XrayReport,
+  XrayServer,
+  XrayEditor,
+  XrayRisk,
+  XrayCost,
 } from "../../src/types.ts";
 
-export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName };
+export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName, XrayReport, XrayServer, XrayEditor, XrayRisk, XrayCost };
 
 export interface TargetInfo {
   name: TargetName;
@@ -115,7 +120,6 @@ export const api = {
   discoverOfficial: (query: string, cursor?: string) =>
     request<RegistryPage>("GET", `/api/discover/official?q=${q(query)}${cursor ? `&cursor=${q(cursor)}` : ""}`),
   discoverRunning: () => request<DiscoveryResult[]>("GET", "/api/discover/running"),
-  discoverRegistry: () => request<DiscoveryResult[]>("GET", "/api/discover/registry"),
 
   importFrom: (target: TargetName) => request<{ logs: string[] }>("POST", `/api/import/${target}`),
 
@@ -129,6 +133,11 @@ export const api = {
     request<MarkdownFile>("GET", `/api/${kind}/file?path=${q(path)}`),
   saveContent: (kind: ContentKind, path: string, content: string) =>
     request<{ ok: true }>("PUT", `/api/${kind}/file`, { path, content }),
+
+  xray: () => request<XrayReport>("GET", "/api/xray"),
+  xrayCost: () => request<Record<string, XrayCost>>("POST", "/api/xray/cost"),
+  secureFile: (editor: TargetName) => request<{ ok: true }>("POST", "/api/xray/secure-file", { editor }),
+  moveKeys: () => request<{ moved: string[] }>("POST", "/api/xray/move-keys"),
 
   skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
   repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),

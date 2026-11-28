@@ -74,8 +74,31 @@ describe("ServerForm", () => {
     await user.click(screen.getByText("Go"));
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
       transport: "streamable-http", url: "https://x/mcp", command: undefined, args: undefined, cwd: undefined,
-      description: undefined, env: undefined, tags: [], targets: "*",
+      description: undefined, env: undefined, headers: undefined, tags: [], targets: "*",
     }));
+  });
+
+  it("takes a remote server's headers, one per line, and shows them again when editing", async () => {
+    const { user, onSubmit } = setup({
+      name: "acme", transport: "streamable-http", url: "https://acme.example/mcp",
+      headers: { Authorization: "Bearer ${ACME_KEY}" }, targets: "*",
+    });
+    const box = field("Headers");
+    expect(box.value).toBe("Authorization: Bearer ${ACME_KEY}");
+    // the first colon splits name from value; a line without one is ignored
+    await user.type(box, "\nX-Scope: read:all\nnot a header\n  x-api-key :  k-123  ");
+    await user.click(screen.getByText("Go"));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({
+      transport: "streamable-http", url: "https://acme.example/mcp",
+      headers: { Authorization: "Bearer ${ACME_KEY}", "X-Scope": "read:all", "x-api-key": "k-123" },
+    }));
+
+    // a command has no headers: the box goes away and nothing is sent
+    await user.selectOptions(field("Transport"), "stdio");
+    expect(screen.queryByLabelText("Headers", { exact: false })).toBeNull();
+    await user.type(field("Command"), "npx");
+    await user.click(screen.getByText("Go"));
+    expect(onSubmit).toHaveBeenLastCalledWith(expect.objectContaining({ transport: "stdio", headers: undefined, url: undefined }));
   });
 
   it("prefills from an existing server", async () => {

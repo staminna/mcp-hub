@@ -126,6 +126,12 @@ describe("health checker: http", () => {
         });
         return;
       }
+      if (req.url === "/needs-key") {
+        // Wants the caller's key, and still a proper JSON initialize call
+        const ok = req.headers.authorization === "Bearer k-123" && req.headers["content-type"] === "application/json";
+        res.statusCode = ok ? 200 : 401;
+        return res.end();
+      }
       res.statusCode = req.url === "/ok" ? 200 : 500;
       res.end();
     });
@@ -142,6 +148,13 @@ describe("health checker: http", () => {
   });
   it("probes with POST initialize, so POST-only MCP servers are healthy", async () => {
     expect((await checkHealth(http(`${base}/post-only`))).status).toBe("healthy");
+  });
+  it("sends the server's headers, filled in from .env, without letting them break the probe", async () => {
+    const keyed = (headers?: Record<string, string>) => mk({ transport: "streamable-http", command: undefined, url: `${base}/needs-key`, headers });
+    const headers = { Authorization: "Bearer ${ACME_KEY}", "Content-Type": "text/plain" };
+    expect((await checkHealth(keyed(headers), { envFile: { ACME_KEY: "k-123" } })).status).toBe("healthy");
+    expect(await checkHealth(keyed(), { envFile: {} })).toMatchObject({ status: "unhealthy", error: "HTTP 401" });
+    expect(await checkHealth(keyed(headers), { envFile: {} })).toMatchObject({ status: "unhealthy", error: "Missing in .env: ACME_KEY" });
   });
   it("is unhealthy on an error status", async () => {
     expect(await checkHealth(http(`${base}/bad`))).toMatchObject({ status: "unhealthy", error: "HTTP 500" });

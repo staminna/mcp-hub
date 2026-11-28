@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill } from "../api.ts";
+import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -8,7 +8,6 @@ export interface FakeState {
   skills: SkillEntry[];
   memories: MemoryEntry[];
   files: Record<string, string>;
-  registry: DiscoveryResult[];
   npm: DiscoveryResult[];
   /** Everything in the fake MCP Registry; the cursor is the index of the next page's first entry */
   official: DiscoveryResult[];
@@ -17,6 +16,9 @@ export interface FakeState {
   running: DiscoveryResult[];
   skillRepos: SkillRepo[];
   repoSkills: Record<string, RepoSkill[]>;
+  xray: XrayReport;
+  /** What "Measure cost" answers */
+  xrayCosts: Record<string, XrayCost>;
   health: Record<string, HealthResult>;
   sync: Record<string, Partial<SyncResult>>;
   importLogs: string[];
@@ -79,7 +81,6 @@ export function defaultState(): FakeState {
       "/m/MEMORY.md": "- [note](note.md)",
       "/m/note.md": "---\nname: note\n---\nNote body",
     },
-    registry: [{ name: "@modelcontextprotocol/server-filesystem", source: "registry", description: "Files" }],
     npm: [{ name: "postgres-mcp-server", source: "npm" }],
     official: [{ name: "io.github.acme/weather-mcp", source: "official", description: "Weather", transport: "stdio", command: "uvx", args: ["weather-mcp"] }],
     pageSize: 20,
@@ -96,6 +97,25 @@ export function defaultState(): FakeState {
       "other/skills": [],
     },
     running: [{ name: "proc", source: "process", description: "Running process: node mcp.js" }],
+    xray: {
+      days: 30,
+      sessions: 1234,
+      servers: [
+        { id: "fetch", name: "fetch", editors: ["claude-code", "cursor"], inHub: true, calls: 1400, projects: 2, lastUsed: "2026-11-27" },
+        { id: "slow", name: "slow", editors: ["cursor"], inHub: true, calls: 0, projects: 0 },
+        { id: "theirs", name: "Theirs", editors: ["cursor"], inHub: false, calls: 0, projects: 0 },
+      ],
+      editors: [
+        { name: "claude-code", label: "Claude Code", path: "~/.claude.json", servers: 1, pending: 0, unmanaged: 0 },
+        { name: "cursor", label: "Cursor", path: "~/.cursor/mcp.json", servers: 3, pending: 2, unmanaged: 1 },
+      ],
+      risks: [
+        { kind: "open-file", path: "~/.cursor/mcp.json", editor: "cursor", keys: ["Theirs: headers.Authorization"] },
+        { kind: "hub-file", path: "~/hub/mcp-hub.json", keys: ["gh: env.GITHUB_TOKEN"] },
+        { kind: "project-file", path: "~/work/repo/.mcp.json", keys: ["a: env.A_TOKEN", "a: env.B_TOKEN"], tracked: true },
+      ],
+    },
+    xrayCosts: { fetch: { tools: 3, tokens: 1200 }, theirs: { tools: 40, tokens: 30500 }, slow: { error: "Timeout" } },
     health: {},
     sync: {},
     importLogs: ["\x1b[32m  + fetch\x1b[39m", "1 imported"],
@@ -202,7 +222,6 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if ((m = path.match(/^\/api\/targets\/([^/]+)\/sync$/))) return json(syncResult(st, m[1]));
     if (key === "POST /api/sync/all") return json(st.targets.filter((t) => t.enabled).map((t) => syncResult(st, t.name)));
     if (key === "GET /api/sync/diff") return json({ targets: st.diff });
-    if (key === "GET /api/discover/registry") return json(st.registry);
     if (key === "GET /api/discover/running") return json(st.running);
     if (key === "GET /api/discover/npm") {
       const page = Number(url.searchParams.get("page") ?? 1);
@@ -213,6 +232,16 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       const hits = st.official.filter((r) => r.name.includes(url.searchParams.get("q") ?? ""));
       const next = from + st.pageSize;
       return json({ results: hits.slice(from, next), nextCursor: next < hits.length ? String(next) : undefined });
+    }
+    if (key === "GET /api/xray") return json(st.xray);
+    if (key === "POST /api/xray/cost") return json(st.xrayCosts);
+    if (key === "POST /api/xray/secure-file") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.editor !== body.editor) };
+      return json({ ok: true });
+    }
+    if (key === "POST /api/xray/move-keys") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.kind !== "hub-file") };
+      return json({ moved: ["GH_GITHUB_TOKEN"] });
     }
     if (key === "GET /api/skill-repos") return json(st.skillRepos);
     if (key === "GET /api/skill-repos/skills") {

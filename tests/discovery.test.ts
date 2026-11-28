@@ -6,7 +6,6 @@ vi.mock("child_process", async (orig) => ({ ...(await orig<typeof import("child_
 import { searchNpm } from "../src/discovery/npm.js";
 import { searchOfficialRegistry, toDiscoveryResult } from "../src/discovery/official.js";
 import { findRunningMcpProcesses, redact } from "../src/discovery/process.js";
-import { searchRegistry, POPULAR_SERVERS } from "../src/discovery/registry.js";
 
 afterEach(() => { vi.unstubAllGlobals(); execMock.mockReset(); });
 
@@ -79,6 +78,41 @@ describe("toDiscoveryResult (an MCP Registry entry as something the Add form tak
     expect(toDiscoveryResult({ ...entry, remotes: [{ type: "streamable-http", url: "https://acme.example/mcp" }] }).transport).toBe("streamable-http");
     const both = toDiscoveryResult({ ...entry, remotes, packages: [{ registryType: "npm", identifier: "w" }] });
     expect([both.transport, both.command, both.url]).toEqual(["stdio", "npx", undefined]);
+  });
+
+  it("asks for the headers a remote server requires, with a ${VAR} where the key goes", () => {
+    const remote = (headers: unknown, name = "ai.hiapi/mcp") =>
+      toDiscoveryResult({ name, remotes: [{ type: "streamable-http", url: "https://x.example/mcp", headers } as never] }).headers;
+    const key = [{ name: "Authorization", isRequired: true, isSecret: true, description: "Bearer <your key>" }];
+    expect(remote(key)).toEqual({ Authorization: "${HIAPI_AUTHORIZATION}" });
+    // a template keeps its fixed part; a fixed value stays as it is
+    expect(remote([
+      { name: "Authorization", value: "Bearer {api_key}", isRequired: true },
+      { name: "x-api-key", isRequired: true },
+      { name: "X-Client", value: "mcp-hub", isRequired: true },
+    ])).toEqual({ Authorization: "Bearer ${HIAPI_API_KEY}", "x-api-key": "${HIAPI_X_API_KEY}", "X-Client": "mcp-hub" });
+
+    // the variables are named after the server: its own name, or its owner when that's just "mcp"
+    expect(remote(key, "com.acme/weather-api")).toEqual({ Authorization: "${WEATHER_API_AUTHORIZATION}" });
+    expect(remote(key, "io.github.acme/server")).toEqual({ Authorization: "${ACME_AUTHORIZATION}" });
+    expect(remote(key, "acme/3d-tools")).toEqual({ Authorization: "${MCP_3D_TOOLS_AUTHORIZATION}" });
+    expect(remote(key, "mcp")).toEqual({ Authorization: "${MCP_AUTHORIZATION}" });
+  });
+
+  it("leaves out optional headers and anything that isn't a plain one-line header", () => {
+    const remote = (headers: unknown) =>
+      toDiscoveryResult({ ...entry, remotes: [{ type: "sse", url: "https://x.example/sse", headers } as never] }).headers;
+    // optional: with a ${VAR} in it, sync would hold the server back until a key was set
+    expect(remote([{ name: "Authorization", isSecret: true, value: "Bearer {api_key}" }])).toBeUndefined();
+    expect(remote([
+      { name: "Bad Name", isRequired: true },
+      { name: "X-Evil", value: "a\r\nInjected: 1", isRequired: true },
+      { name: "X-Long", value: "x".repeat(501), isRequired: true },
+      { isRequired: true },
+      null,
+    ])).toBeUndefined();
+    expect(remote("Authorization: k")).toBeUndefined();
+    expect(remote(undefined)).toBeUndefined();
   });
 
   it("links to the project only by http(s)", () => {
@@ -192,14 +226,5 @@ describe("redact", () => {
     expect(redact('--password "a b"')).toBe("--password •••");
     expect(redact("node s.js " + "a".repeat(40))).toBe("node s.js •••");
     expect(redact("node /srv/fs/index.js --port 3")).toBe("node /srv/fs/index.js --port 3");
-  });
-});
-
-describe("searchRegistry", () => {
-  it("returns everything without a query, and filters by name or description", () => {
-    expect(searchRegistry()).toBe(POPULAR_SERVERS);
-    expect(searchRegistry("GITHUB").map((s) => s.name)).toEqual(["@modelcontextprotocol/server-github"]);
-    expect(searchRegistry("postgresql database").length).toBe(1);
-    expect(searchRegistry("zzz-none")).toEqual([]);
   });
 });
