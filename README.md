@@ -305,8 +305,9 @@ else) is caught before an auto-sync writes anything.
   Secrets are write-only in the dashboard: names and status go out, values never do, and
   the Changes page gets field names only.
 - **Agents only get the servers you tick**, with `${VAR}`s filled from `.env` like sync
-  (a server with a missing variable is left out and the agent says so), and none of the
-  user or project settings in `~/.claude`. The agents API and the live stream send
+  (a server with a missing variable is left out and the agent says so). Nothing else gets
+  in: no settings from `~/.claude` or the project, no other MCP config or plugin servers,
+  no claude.ai connectors from your login, no skills and no auto-memory. The agents API and the live stream send
   server ids, never `.env` values.
 - Skills/memories: only existing `.md` files inside those folders can be edited.
 - **Find skills only downloads from the repos on its list**, never from an address the

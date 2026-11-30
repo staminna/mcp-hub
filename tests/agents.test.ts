@@ -206,6 +206,8 @@ describe("runTask", () => {
     expect(sdk.calls[0].prompt).toBe("do it");
     expect(Object.keys(opts.mcpServers)).toEqual(["local", "team"]);
     expect(opts).toMatchObject({ cwd: workspaceDir("ana"), settingSources: [], maxTurns: LIMITS.maxTurns });
+    // isolated: no other MCP config, no claude.ai connectors, no skills, no auto-memory
+    expect(opts).toMatchObject({ strictMcpConfig: true, skills: [], settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false } });
     expect(opts.resume).toBeUndefined();
     expect(opts.systemPrompt.append).toContain("Be kind");
     expect(existsSync(workspaceDir("ana"))).toBe(true);

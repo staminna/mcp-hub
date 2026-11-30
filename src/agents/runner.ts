@@ -112,7 +112,12 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
       options: {
         cwd: agent.cwd,
         systemPrompt: { type: "preset", preset: "claude_code", append: `${TEAM_RULES}\n\nYour role (@${agent.id}, ${agent.name}):\n${agent.instructions}` },
+        // Only what the hub gives it. settingSources: [] alone isn't enough: claude.ai
+        // connectors come with the login, skills and auto-memory load by default.
         settingSources: [],
+        strictMcpConfig: true,
+        skills: [],
+        settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false },
         mcpServers: { ...servers, team: teamServer(agent, depth) },
         maxTurns: LIMITS.maxTurns,
         abortController: abort,
