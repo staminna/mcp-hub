@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Agent, ChatMessage, Comment, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
+import type { Agent, ChatMessage, Comment, CostReport, SlackStatus, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -35,6 +35,8 @@ export interface FakeState {
   issues: Issue[];
   pulls: PullRequest[];
   comments: Record<number, Comment[]>;
+  report: CostReport;
+  slack: SlackStatus;
   /** Values written through the fake (the real API never returns them) */
   secretValues: Record<string, string>;
   /** "METHOD /path" (path without query) → forced failure */
@@ -67,6 +69,12 @@ export function defaultState(): FakeState {
     issues: [],
     pulls: [],
     comments: {},
+    report: {
+      from: "2026-11-24T00:00:00.000Z", to: "2026-12-01T00:00:00.000Z", days: 7,
+      total: { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 }, previous: { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+      byAgent: [], byProject: [], byDay: [],
+    },
+    slack: { configured: false, weekly: false },
     servers: [
       server({ id: "fetch", tags: ["web"], targets: ["claude-code", "cursor"] }),
       server({ id: "remote", transport: "streamable-http", command: undefined, args: undefined, url: "https://example.com/mcp", env: { TOKEN: "${REMOTE_TOKEN}", MODE: "fast" } }),
@@ -286,6 +294,10 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return json({ ok: true });
     }
     if (key === "GET /api/projects") return json(st.projects);
+    if (key === "GET /api/report") return json({ ...st.report, days: Number(url.searchParams.get("days") ?? 7) });
+    if (key === "GET /api/report/slack") return json(st.slack);
+    if (key === "PUT /api/report/slack") { st.slack = { ...st.slack, weekly: body.weekly }; return json(st.slack); }
+    if (key === "POST /api/report/slack") return st.slack.configured ? json({ ok: true }) : json({ error: "Add SLACK_WEBHOOK_URL on the Secrets page first" }, 400);
     if (key === "GET /api/github/status") return json(st.github);
     if ((m = path.match(/^\/api\/github\/repos\/([^/]+\/[^/]+)(\/.*)?$/))) {
       const rest = m[2] ?? "";

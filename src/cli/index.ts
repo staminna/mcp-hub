@@ -10,6 +10,7 @@ import { backupCommand } from "./commands/backup.js";
 import { healthCommand } from "./commands/health.js";
 import { discoverCommand } from "./commands/discover.js";
 import { xrayCommand } from "./commands/xray.js";
+import { reportCommand } from "./commands/report.js";
 import { updateCommand } from "./commands/update.js";
 import { serveCommand } from "./commands/serve.js";
 import { deployCommand } from "./commands/deploy.js";
@@ -116,6 +117,13 @@ export function createCLI(): Command {
     .option("--days <n>", "How many days of Claude Code sessions to read", "30")
     .option("--json", "Output as JSON")
     .action(xrayCommand);
+
+  program
+    .command("report")
+    .description("Agents' tokens and cost per agent and project (last 7 days)")
+    .option("--days <n>", "How many days back, 1 to 90", "7")
+    .option("--slack", "Also post it to Slack (SLACK_WEBHOOK_URL in .env)")
+    .action(reportCommand);
 
   program
     .command("update [names...]")

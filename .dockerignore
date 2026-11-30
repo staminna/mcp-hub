@@ -5,6 +5,7 @@ agents.json
 chat/
 workspaces/
 worktrees/
+usage/
 registered_agents.json
 task_agent_mapping.json
 .claude/

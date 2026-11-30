@@ -5,6 +5,7 @@ import { ask } from "./approvals.js";
 import { agentServers } from "./servers.js";
 import { type Agent, createAgent, getAgent, loadAgents, recordUsage, spentToday, updateAgent } from "./store.js";
 import { workplace } from "./worktree.js";
+import { recordTask } from "./ledger.js";
 
 /**
  * Guards so nothing runs away: turns per task, how deep delegation may go, and the default
@@ -193,6 +194,9 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
       await updateAgent(agent.id, { sessionId, sessionDir, ...(sessionCost !== undefined ? { sessionCostUsd: sessionCost } : {}) }).catch(() => undefined);
     }
     if (spent.inputTokens || spent.outputTokens || spent.context || spent.costUsd) await recordUsage(agent.id, spent).catch(() => undefined);
+    if (spent.inputTokens || spent.outputTokens || spent.costUsd) {
+      await recordTask({ at: new Date().toISOString(), agent: agent.id, project: agent.cwd, inputTokens: spent.inputTokens, outputTokens: spent.outputTokens, costUsd: spent.costUsd }).catch(() => undefined);
+    }
     finished();
   }
   return answer || "(no answer)";

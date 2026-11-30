@@ -151,6 +151,21 @@ export interface PullRequest extends Issue {
 export interface Comment { id: number; author: string; body: string; createdAt: string }
 export type ItemState = "open" | "closed" | "all";
 
+interface CostSum { tasks: number; inputTokens: number; outputTokens: number; costUsd: number }
+/** Agents' tokens and cost over the last `days` days, from the task ledger. */
+export interface CostReport {
+  from: string;
+  to: string;
+  days: number;
+  total: CostSum;
+  previous: CostSum;
+  byAgent: (CostSum & { agent: string })[];
+  byProject: (CostSum & { project: string; name: string; shortPath: string; agents: string[] })[];
+  byDay: { day: string; costUsd: number; tokens: number }[];
+  since?: string;
+}
+export interface SlackStatus { configured: boolean; error?: string; weekly: boolean; lastSent?: string }
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -243,6 +258,10 @@ export const api = {
   newChat: () => request<{ ok: true }>("POST", "/api/chat/new"),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
+  report: (days = 7) => request<CostReport>("GET", `/api/report?days=${days}`),
+  slack: () => request<SlackStatus>("GET", "/api/report/slack"),
+  setWeekly: (weekly: boolean) => request<SlackStatus>("PUT", "/api/report/slack", { weekly }),
+  sendReport: (days = 7) => request<{ ok: true }>("POST", "/api/report/slack", { days }),
   githubStatus: () => request<GitHubStatus>("GET", "/api/github/status"),
   repo: (repo: string) => request<GitHubRepo>("GET", `/api/github/repos/${repo}`),
   branches: (repo: string) => request<string[]>("GET", `/api/github/repos/${repo}/branches`),

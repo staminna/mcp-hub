@@ -2,6 +2,7 @@ import chalk from "chalk";
 import { type Server } from "http";
 import { createServer } from "../../server/index.js";
 import { watchConfig, type WatchMode } from "../../sync/watch.js";
+import { startWeekly } from "../../report/slack.js";
 
 /**
  * Start the dashboard. It listens on 127.0.0.1 only, unless you pass a host:
@@ -29,6 +30,8 @@ export function serveCommand({
           ? "  Watching mcp-hub.json and .env: editors sync on change, once the config is valid"
           : "  Watching mcp-hub.json and .env: changes are reported, not written (--auto-sync to write)"));
       }
+      // The weekly Slack report, when it's switched on (Costs page)
+      server.on("close", startWeekly());
       console.log(chalk.dim("  Press Ctrl+C to stop"));
       resolve(server);
     });

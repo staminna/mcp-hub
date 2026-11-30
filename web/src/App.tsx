@@ -12,12 +12,14 @@ import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
 import { Team } from "./pages/Team.tsx";
 import { GitHub } from "./pages/GitHub.tsx";
+import { Costs } from "./pages/Costs.tsx";
 import { Empty } from "./components/ui.tsx";
 import { useTheme } from "./theme.ts";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
   { view: "team", label: "Team", hash: "#/team" },
   { view: "github", label: "GitHub", hash: "#/github" },
+  { view: "costs", label: "Costs", hash: "#/costs" },
   null,
   { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
   { view: "xray", label: "X-ray", hash: "#/xray" },
@@ -48,6 +50,7 @@ function Page({ route }: { route: Route }) {
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;
     case "team": return <Team />;
+    case "costs": return <Costs />;
     case "github": return <GitHub key={route.repo ?? ""} repo={route.repo} />;
     default:
       return <div className="page"><Empty title="There's no page here" action={<a className="btn btn-ghost" href="#/">Go to servers</a>} /></div>;

@@ -47,13 +47,13 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 552 tests (backend + dashboard)
+npm test                # 570 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 99.9% | 98.9% | 99.6% | 99.9% |
+| 99.9% | 98.8% | 99.7% | 99.9% |
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
@@ -83,6 +83,7 @@ on Linux for every push to `main` and every pull request.
 | `discover [word] [--npm \| --running]` | Find MCP servers in the official MCP Registry, or on npm with `--npm`. Prints the first 20; add a word to narrow it down, or page through them all in the dashboard |
 | `skills list \| show <name>` | `~/.claude/skills`, `~/.gemini/skills` |
 | `memories list [--project p] \| show <file>` | `~/.claude/projects/*/memory` |
+| `report [--days 7] [--slack]` | The Team agents' tokens and cost per agent and per project; `--slack` also posts it (needs `SLACK_WEBHOOK_URL`) |
 | `serve [--port 3847] [--auto-sync \| --no-watch]` | Web dashboard at http://localhost:3847. Watches `mcp-hub.json` and `.env`: by default it reports what a sync would change and writes nothing; `--auto-sync` syncs on save, only once the config is valid |
 
 ## Dashboard
@@ -165,6 +166,7 @@ can be added in one go.
 | | |
 |---|---|
 | **Team**: Claude agents in a chat, with the project they work in on the right<br>![Team](docs/screenshots/team.jpg) | **GitHub**: issues and pull requests of your projects; create, edit, comment, close, merge<br>![GitHub](docs/screenshots/github.jpg) |
+| **Costs**: the agents' tokens and cost per agent, per project and per day; posts to Slack<br>![Costs](docs/screenshots/costs.jpg) | |
 | **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
 | **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
@@ -208,8 +210,9 @@ the hub servers you tick for it.
   Claude's own estimates.
 - One task per agent at a time; a task stops after 30 turns.
 - Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages,
-  plus old channels), `workspaces/` and `worktrees/` (removing an agent leaves its
-  worktree and branch, which may hold its work). After a restart, nothing is running or waiting.
+  plus old channels), `workspaces/`, `worktrees/` and `usage/` (the cost ledger).
+  Removing an agent leaves its worktree and branch, which may hold its work. After a
+  restart, nothing is running or waiting.
 
 **The project column** (right of #team, below it on narrow screens) shows the folder the
 agents work in; pick another from the list (the Meshora folder and every agent's folder):
@@ -222,6 +225,22 @@ agents work in; pick another from the list (the Meshora folder and every agent's
   (its context), the tokens it has used and what that cost, with a total. "fresh" means
   it starts its next task without memory.
 - **Status**: who Meshora is signed in to GitHub as, and how many agents are working.
+
+### Costs
+
+What the Team agents spent, like the X-ray but for agents: total cost, tokens and tasks
+for the last 7, 30 or 90 days (with the change on the period before), a bar per day, and
+tables per agent (with its share) and per project (which agents worked there).
+
+- Every finished task adds a line to `usage/tasks.jsonl` in the hub folder (gitignored):
+  when, which agent, its project folder, tokens read and written, and cost. Tasks from
+  before this was added aren't in it. Costs are Claude's own estimates.
+- **Slack** (free on every Slack plan): create a Slack app with an **Incoming Webhook** for
+  a channel, and add its URL as `SLACK_WEBHOOK_URL` on the Secrets page. Then **Post the
+  last 7 days now**, or switch on **Every Monday at 9:00** to post the previous week
+  while Meshora runs (or the first time it runs after that). Only a `hooks.slack.com`
+  address is accepted, only the numbers are sent, and the URL never reaches the page.
+- From a terminal or a cron job: `meshora report --slack`.
 
 ### GitHub
 
