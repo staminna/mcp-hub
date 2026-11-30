@@ -4,7 +4,7 @@ import { join } from "path";
 import { HUB_ENV_PATH, HUB_HOME } from "../src/config/defaults.js";
 import { saveConfig } from "../src/config/store.js";
 import {
-  AGENTS_PATH, createAgent, deleteAgent, getAgent, loadAgents, mentions, slug, updateAgent, workspaceDir,
+  AGENTS_PATH, createAgent, deleteAgent, getAgent, loadAgents, mentions, recordUsage, slug, updateAgent, workspaceDir,
 } from "../src/agents/store.js";
 import { CHAT_PATH, chatEvents, forgetChat, post, readChat, update, type ChatMessage } from "../src/agents/chat.js";
 import { agentServers } from "../src/agents/servers.js";
@@ -221,6 +221,28 @@ describe("runTask", () => {
 
     await runTask("ana", "again");
     expect(sdk.calls[1].options.resume).toBe("sess-9");
+  });
+
+  it("adds up tokens and cost per agent and keeps how full its memory is", async () => {
+    await createAgent({ name: "Ana" });
+    const turn = (input: number, read: number) => ({ type: "assistant", parent_tool_use_id: null, message: { usage: { input_tokens: input, cache_read_input_tokens: read }, content: [] } });
+    sdk.script = async function* () {
+      yield init();
+      yield turn(100, 1000);
+      yield { type: "assistant", parent_tool_use_id: null, message: { usage: { output_tokens: 5 }, content: [] } };
+      yield turn(200, 3000);
+      yield { ...done("ok"), usage: { input_tokens: 300, cache_read_input_tokens: 4000, cache_creation_input_tokens: 50, output_tokens: 80 }, total_cost_usd: 0.0123 };
+    };
+    await runTask("ana", "one");
+    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 1, inputTokens: 4350, outputTokens: 80, costUsd: 0.0123, context: 3200 });
+    sdk.script = async function* () { yield init(); yield { ...done("ok"), usage: {}, total_cost_usd: undefined }; };
+    await runTask("ana", "nothing counted");
+    expect((await getAgent("ana"))!.usage!.tasks).toBe(1);
+    await recordUsage("ana", { inputTokens: 10, outputTokens: 1, costUsd: 0.1, context: 0 });
+    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 2, inputTokens: 4360, outputTokens: 81, costUsd: 0.1123, context: 3200 });
+    expect((await updateAgent("ana", { resetMemory: true })).usage!.context).toBe(0);
+    await recordUsage("ghost", { inputTokens: 1, outputTokens: 1, costUsd: 0, context: 1 });
+    expect(await getAgent("ghost")).toBeUndefined();
   });
 
   it("asks before tools: deny tells the agent no, always remembers the tool", async () => {

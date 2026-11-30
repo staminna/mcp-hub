@@ -19,10 +19,10 @@ describe("light and night vision", () => {
   it("uses the saved choice, else the system setting, and survives blocked storage", () => {
     vi.stubGlobal("matchMedia", (q: string) => ({ matches: q.includes("dark") }));
     expect(initialTheme()).toBe("dark");
-    localStorage.setItem("mcp-hub-theme", "light");
+    localStorage.setItem("meshora-theme", "light");
     expect(initialTheme()).toBe("light");
     vi.stubGlobal("matchMedia", undefined);
-    localStorage.setItem("mcp-hub-theme", "odd");
+    localStorage.setItem("meshora-theme", "odd");
     expect(initialTheme()).toBe("light");
     vi.stubGlobal("localStorage", { getItem: () => { throw new Error("blocked"); }, setItem: () => { throw new Error("blocked"); } });
     expect(initialTheme()).toBe("light");
@@ -36,7 +36,7 @@ describe("light and night vision", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     expect(document.documentElement.dataset.theme).toBe("dark");
-    expect(localStorage.getItem("mcp-hub-theme")).toBe("dark");
+    expect(localStorage.getItem("meshora-theme")).toBe("dark");
     await user.click(toggle);
     expect(document.documentElement.dataset.theme).toBe("light");
     expect(document.querySelector(".nav a")!.textContent).toBe("Team");

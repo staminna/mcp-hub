@@ -24,9 +24,9 @@ export function createCLI(): Command {
   const program = new Command();
 
   program
-    .name("mcp-hub")
+    .name("meshora")
     .description("Central MCP Server Manager")
-    .version("1.1.0");
+    .version("1.2.0");
 
   program
     .command("import")

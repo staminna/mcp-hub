@@ -1,4 +1,4 @@
-/* MCP Hub — a patch bay for MCP servers.
+/* Meshora — a patch bay for MCP servers.
    One bold element: the server × editor matrix with amber "jacks".
    Everything else stays quiet graphite. */
 :root {
@@ -97,6 +97,8 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 10px 4px; }
 .main { min-width: 0; }
 .page { max-width: 920px; padding: 32px 40px 64px; }
 .page-wide { max-width: 1240px; }
+.page-full { max-width: none; }
+.warn-text { color: var(--amber); }
 .page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; margin-bottom: 24px; }
 .page-header h1 { font-size: 24px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; margin: 0; }
 .page-subtitle { color: var(--muted); margin: 6px 0 0; max-width: 68ch; }
@@ -352,8 +354,8 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .toast-detail { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 @keyframes in { from { opacity: 0; transform: translateY(6px); } }
 
-/* Team: agents on the left, #team on the right */
-.team { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 20px; align-items: start; }
+/* Team: agents, #team, and the project column on the right */
+.team { display: grid; grid-template-columns: 290px minmax(0, 1fr) 330px; gap: 20px; align-items: start; }
 .team-side { display: flex; flex-direction: column; gap: 14px; }
 .agents { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); }
 .agent { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border-top: 1px solid var(--line); }
@@ -390,4 +392,54 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .chip { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; font-family: var(--mono); font-size: 12px; cursor: pointer; }
 .chip:hover { border-color: var(--muted); }
 .spacer { flex: 1; }
+@media (max-width: 1280px) { .team { grid-template-columns: 270px minmax(0, 1fr); } .proj { grid-column: 1 / -1; } }
 @media (max-width: 900px) { .team { grid-template-columns: 1fr; } .channel { height: 70vh; } }
+
+.proj { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); display: flex; flex-direction: column; min-width: 0; }
+.proj-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+.proj-path { font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-section { padding: 12px 16px; border-top: 1px solid var(--line); font-size: 13px; }
+.proj-head + .proj-section { border-top: 0; }
+.proj-section h3 { margin: 0 0 8px; font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.proj-section p { margin: 6px 0 0; }
+.proj-section p:first-of-type { margin-top: 0; }
+.proj-props { display: grid; grid-template-columns: 84px 1fr; gap: 5px 10px; margin: 0; }
+.proj-props dt { color: var(--muted); }
+.proj-props dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.proj-branches { margin-top: 10px; gap: 5px; }
+.proj-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
+.proj-list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proj-task { color: var(--muted); }
+.proj-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.proj-table th { text-align: left; font-weight: 500; color: var(--muted); font-size: 12px; padding: 0 6px 4px 0; }
+.proj-table td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); }
+.proj-table th:not(:first-child), .proj-table td:not(:first-child) { text-align: right; }
+.proj-table tfoot td { font-weight: 600; }
+
+/* GitHub: issues and pull requests */
+.gh-repo { margin-bottom: 16px; flex-wrap: wrap; }
+.gh-repo select { width: auto; min-width: 220px; }
+.gh-repo input { width: 220px; }
+.gh-toolbar { margin-bottom: 12px; }
+.gh-toolbar select, .gh-method { width: auto; padding: 4px 8px; font-size: 13px; }
+.gh-form { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+.gh-branches { align-items: flex-end; }
+.gh-branches .field { flex: 0 1 220px; }
+.gh-list { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
+.gh-item { border-top: 1px solid var(--line); }
+.gh-item:first-child { border-top: 0; }
+.gh-item.muted { padding: 14px 16px; }
+.gh-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; width: 100%; padding: 11px 16px; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.gh-row:hover { background: var(--hover); }
+.gh-title { font-weight: 600; }
+.gh-meta { font-size: 12.5px; }
+.gh-state { font-size: 11.5px; font-weight: 600; border-radius: 99px; padding: 1px 9px; }
+.gh-open, .gh-draft { color: var(--green); background: color-mix(in srgb, var(--green) 14%, transparent); }
+.gh-draft { color: var(--muted); background: var(--raised); }
+.gh-closed { color: var(--red); background: color-mix(in srgb, var(--red) 12%, transparent); }
+.gh-merged { color: #8250df; background: rgba(130, 80, 223, 0.13); }
+.gh-detail { padding: 4px 16px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.gh-pr-line { font-size: 13px; }
+.gh-comments { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.gh-comments li { border-left: 3px solid var(--line); padding-left: 12px; }
+.gh-reply { display: flex; gap: 8px; align-items: flex-end; }

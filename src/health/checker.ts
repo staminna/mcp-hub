@@ -13,7 +13,7 @@ const INIT_REQUEST = JSON.stringify({
   params: {
     protocolVersion: "2024-11-05",
     capabilities: {},
-    clientInfo: { name: "mcp-hub", version: "1.0.0" },
+    clientInfo: { name: "meshora", version: "1.2.0" },
   },
 });
 

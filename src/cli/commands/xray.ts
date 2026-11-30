@@ -11,7 +11,7 @@ const some = (x: number, one: string) => `${n(x)} ${one}${x === 1 ? "" : "s"}`;
 export function shareText(s: ReturnType<typeof summarise>, days: number): string {
   const cost = s.tokens === undefined ? "" :
     ` Their tool definitions take ~${n(s.tokens)} tokens of every conversation, ~${n(s.unusedTokens!)} of that for servers I didn't use.`;
-  return `My MCP setup: ${some(s.servers, "server")} in ${some(s.editors, "editor")}, ${s.used} used in the last ${some(days, "day")}.${cost} Measured with MCP Hub.`;
+  return `My MCP setup: ${some(s.servers, "server")} in ${some(s.editors, "editor")}, ${s.used} used in the last ${some(days, "day")}.${cost} Measured with Meshora.`;
 }
 
 export async function xrayCommand(options: { cost?: boolean; json?: boolean; days?: string }): Promise<void> {

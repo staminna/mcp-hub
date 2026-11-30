@@ -11,11 +11,13 @@ import { Xray } from "./pages/Xray.tsx";
 import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
 import { Team } from "./pages/Team.tsx";
+import { GitHub } from "./pages/GitHub.tsx";
 import { Empty } from "./components/ui.tsx";
 import { useTheme } from "./theme.ts";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
   { view: "team", label: "Team", hash: "#/team" },
+  { view: "github", label: "GitHub", hash: "#/github" },
   null,
   { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
   { view: "xray", label: "X-ray", hash: "#/xray" },
@@ -46,6 +48,7 @@ function Page({ route }: { route: Route }) {
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;
     case "team": return <Team />;
+    case "github": return <GitHub key={route.repo ?? ""} repo={route.repo} />;
     default:
       return <div className="page"><Empty title="There's no page here" action={<a className="btn btn-ghost" href="#/">Go to servers</a>} /></div>;
   }
@@ -59,7 +62,7 @@ export function App() {
       <aside className="sidebar">
         <a className="brand" href="#/">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-          MCP Hub
+          Meshora
         </a>
         <nav className="nav">
           {NAV.map((n, i) =>

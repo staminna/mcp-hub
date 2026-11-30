@@ -17,6 +17,7 @@ import secretsRouter from "./api/secrets.js";
 import xrayRouter from "./api/xray.js";
 import updateRouter from "./api/update.js";
 import { agentsRouter, chatRouter } from "./api/agents.js";
+import { githubRouter, projectsRouter } from "./api/github.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -48,6 +49,8 @@ export function createServer({ hosts = [] }: { hosts?: string[] } = {}): express
   app.use("/api/update", updateRouter);
   app.use("/api/agents", agentsRouter);
   app.use("/api/chat", chatRouter);
+  app.use("/api/github", githubRouter);
+  app.use("/api/projects", projectsRouter);
 
   // Import endpoint: runs the CLI import and returns what it printed
   app.post("/api/import/:ide", route(async (req, res) => {

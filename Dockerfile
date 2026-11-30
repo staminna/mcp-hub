@@ -1,4 +1,4 @@
-# MCP Hub: the CLI and the dashboard in one image. See docker-compose.yml.
+# Meshora: the CLI and the dashboard in one image. See docker-compose.yml.
 FROM node:22-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./

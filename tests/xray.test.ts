@@ -344,7 +344,7 @@ describe("xray command", () => {
     expect(out).toMatch(/~\/work\/plain\/\.mcp\.json is a project file with keys in it: b: env\.B_TOKEN/);
     expect(out).toMatch(/Cursor\s+~\/\.cursor\/mcp\.json\s+1 server, 2 changes pending, 0 not managed by the hub/);
     expect(out).toMatch(/VS Code\s+~\/\.vscode\/mcp\.json\s+.*isn't valid JSON/);
-    expect(out).toMatch(/My MCP setup: 2 servers in 3 editors, 1 used in the last 7 days\. Measured with MCP Hub\./);
+    expect(out).toMatch(/My MCP setup: 2 servers in 3 editors, 1 used in the last 7 days\. Measured with Meshora\./);
     expect(out).toMatch(/Add --cost to measure/);
     expect(out).not.toContain("tok_abcdefgh");
     expect(out).not.toContain("ghp_abcdefgh");
@@ -378,10 +378,10 @@ describe("xray command", () => {
 
   it("writes the share line with numbers only", () => {
     const base = { servers: 12, editors: 3, used: 5, unused: 7, keysAtRisk: 2, outOfSync: 1 };
-    expect(shareText(base, 30)).toBe("My MCP setup: 12 servers in 3 editors, 5 used in the last 30 days. Measured with MCP Hub.");
-    expect(shareText({ ...base, servers: 1, editors: 1, used: 1 }, 1)).toBe("My MCP setup: 1 server in 1 editor, 1 used in the last 1 day. Measured with MCP Hub.");
+    expect(shareText(base, 30)).toBe("My MCP setup: 12 servers in 3 editors, 5 used in the last 30 days. Measured with Meshora.");
+    expect(shareText({ ...base, servers: 1, editors: 1, used: 1 }, 1)).toBe("My MCP setup: 1 server in 1 editor, 1 used in the last 1 day. Measured with Meshora.");
     expect(shareText({ ...base, tokens: 38900, unusedTokens: 27100 }, 30)).toBe(
-      "My MCP setup: 12 servers in 3 editors, 5 used in the last 30 days. Their tool definitions take ~38,900 tokens of every conversation, ~27,100 of that for servers I didn't use. Measured with MCP Hub.");
+      "My MCP setup: 12 servers in 3 editors, 5 used in the last 30 days. Their tool definitions take ~38,900 tokens of every conversation, ~27,100 of that for servers I didn't use. Measured with Meshora.");
   });
 });
 

@@ -17,9 +17,9 @@ describe("X-ray summary", () => {
   });
 
   it("writes one line to share, with numbers only", () => {
-    expect(shareText(summarise(report, null), 30)).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 30 days. Measured with MCP Hub.");
+    expect(shareText(summarise(report, null), 30)).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 30 days. Measured with Meshora.");
     const withCost = shareText(summarise(report, costs), 7);
-    expect(withCost).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 7 days. Their tool definitions take ~31,700 tokens of every conversation, ~30,500 of that for servers I didn't use. Measured with MCP Hub.");
+    expect(withCost).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 7 days. Their tool definitions take ~31,700 tokens of every conversation, ~30,500 of that for servers I didn't use. Measured with Meshora.");
     for (const name of ["fetch", "Theirs", "cursor", "GITHUB_TOKEN"]) expect(withCost).not.toContain(name);
   });
 });

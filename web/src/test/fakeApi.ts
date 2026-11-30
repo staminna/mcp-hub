@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Agent, ChatMessage, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
+import type { Agent, ChatMessage, Comment, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -28,6 +28,13 @@ export interface FakeState {
   secrets: SecretVar[];
   agents: Agent[];
   chat: ChatMessage[];
+  projects: Project[];
+  github: GitHubStatus;
+  ghRepo: GitHubRepo;
+  branches: string[];
+  issues: Issue[];
+  pulls: PullRequest[];
+  comments: Record<number, Comment[]>;
   /** Values written through the fake (the real API never returns them) */
   secretValues: Record<string, string>;
   /** "METHOD /path" (path without query) → forced failure */
@@ -53,6 +60,13 @@ export function defaultState(): FakeState {
   return {
     agents: [],
     chat: [],
+    projects: [],
+    github: { connected: false },
+    ghRepo: { fullName: "acme/app", description: "", defaultBranch: "main", private: false, url: "https://github.com/acme/app", openIssues: 1 },
+    branches: ["main", "feat/x"],
+    issues: [],
+    pulls: [],
+    comments: {},
     servers: [
       server({ id: "fetch", tags: ["web"], targets: ["claude-code", "cursor"] }),
       server({ id: "remote", transport: "streamable-http", command: undefined, args: undefined, url: "https://example.com/mcp", env: { TOKEN: "${REMOTE_TOKEN}", MODE: "fast" } }),
@@ -268,6 +282,40 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (!msg || msg.status !== "running") return json({ error: "That task isn't running" }, 409);
       msg.status = "stopped";
       return json({ ok: true });
+    }
+    if (key === "GET /api/projects") return json(st.projects);
+    if (key === "GET /api/github/status") return json(st.github);
+    if ((m = path.match(/^\/api\/github\/repos\/([^/]+\/[^/]+)(\/.*)?$/))) {
+      const rest = m[2] ?? "";
+      const state = url.searchParams.get("state") ?? "open";
+      const pick = <T extends Issue>(list: T[]) => list.filter((i) => state === "all" || i.state === state);
+      let n: RegExpMatchArray | null;
+      if (rest === "") return json(st.ghRepo);
+      if (rest === "/branches") return json(st.branches);
+      if (rest === "/issues" && method === "GET") return json(pick(st.issues));
+      if (rest === "/pulls" && method === "GET") return json(pick(st.pulls));
+      const now = "2026-11-30T12:00:00.000Z";
+      const fresh = (number: number): Issue => ({ number, title: body.title, body: body.body ?? "", state: "open", author: "me", labels: [], comments: 0, createdAt: now, updatedAt: now, url: "" });
+      if (rest === "/issues" && method === "POST") { const i = fresh(100 + st.issues.length); st.issues.unshift(i); return json(i, 201); }
+      if (rest === "/pulls" && method === "POST") {
+        const p: PullRequest = { ...fresh(200 + st.pulls.length), draft: Boolean(body.draft), merged: false, head: body.head, base: body.base };
+        st.pulls.unshift(p);
+        return json(p, 201);
+      }
+      if ((n = rest.match(/^\/(issues|pulls)\/(\d+)(\/comments|\/merge)?$/))) {
+        const list: Issue[] = n[1] === "pulls" ? st.pulls : st.issues;
+        const num = Number(n[2]);
+        const item = list.find((i) => i.number === num);
+        if (n[3] === "/comments") {
+          if (method === "POST") { const c = { id: Date.now(), author: "me", body: body.body, createdAt: now }; (st.comments[num] ??= []).push(c); return json(c, 201); }
+          return json(st.comments[num] ?? []);
+        }
+        if (!item) return json({ error: "GitHub: Not Found" }, 404);
+        if (n[3] === "/merge") { Object.assign(item, { merged: true, state: "closed" }); return json({ merged: true, message: "Merged", sha: "abc" }); }
+        if (method === "PATCH") { Object.assign(item, body); return json(item); }
+        if (method === "DELETE") { list.splice(list.indexOf(item), 1); return new Response(null, { status: 204 }); }
+        return json(item);
+      }
     }
     if (key === "GET /api/secrets") return json(st.secrets);
     if ((m = path.match(/^\/api\/secrets\/([^/]+)$/))) {

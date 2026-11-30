@@ -7,13 +7,15 @@ import {
   writeMarkdown,
   parseMarkdown,
 } from "../../content/markdown.js";
+import { tilde } from "../../fs/paths.js";
 
 /** Router for a markdown collection: GET / (list), GET /file, PUT /file */
-function contentRouter(list: () => Promise<unknown[]>): Router {
+function contentRouter(list: () => Promise<{ path: string }[]>): Router {
   const router = Router();
 
   router.get("/", route(async (_req, res) => {
-    res.json(await list());
+    // shortPath is for showing (~ for home); path stays the full one for reading and saving
+    res.json((await list()).map((e) => ({ ...e, shortPath: tilde(e.path) })));
   }));
 
   router.get("/file", route(async (req, res) => {

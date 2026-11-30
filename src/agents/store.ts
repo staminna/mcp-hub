@@ -18,9 +18,20 @@ export interface Agent {
   canDelegate: boolean;
   /** Claude session it resumes, so it remembers the channel. */
   sessionId?: string;
+  /** Tokens and cost of its tasks so far, and how full its memory (context) was after the last one. */
+  usage?: Usage;
 }
 
-export type NewAgent = Partial<Omit<Agent, "id" | "sessionId">> & { name: string };
+export interface Usage {
+  tasks: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  /** Tokens in the conversation it carries into its next task; 0 after Forget. */
+  context: number;
+}
+
+export type NewAgent = Partial<Omit<Agent, "id" | "sessionId" | "usage">> & { name: string };
 
 export const AGENTS_PATH = join(HUB_HOME, "agents.json");
 export const workspaceDir = (id: string) => join(HUB_HOME, "workspaces", id);
@@ -78,9 +89,28 @@ export async function updateAgent(id: string, patch: Partial<Agent> & { resetMem
   if (patch.allowedTools !== undefined) agent.allowedTools = strings(patch.allowedTools);
   if (patch.canDelegate !== undefined) agent.canDelegate = patch.canDelegate === true;
   if (patch.sessionId !== undefined) agent.sessionId = patch.sessionId || undefined;
-  if (patch.resetMemory) delete agent.sessionId;
+  if (patch.resetMemory) {
+    delete agent.sessionId;
+    if (agent.usage) agent.usage.context = 0;
+  }
   await saveAgents(agents);
   return agent;
+}
+
+/** Add one task's tokens and cost to the agent's totals. */
+export async function recordUsage(id: string, task: { inputTokens: number; outputTokens: number; costUsd: number; context: number }): Promise<void> {
+  const agents = await loadAgents();
+  const agent = agents.find((a) => a.id === id);
+  if (!agent) return;
+  const u = agent.usage ?? { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
+  agent.usage = {
+    tasks: u.tasks + 1,
+    inputTokens: u.inputTokens + task.inputTokens,
+    outputTokens: u.outputTokens + task.outputTokens,
+    costUsd: Math.round((u.costUsd + task.costUsd) * 1e6) / 1e6,
+    context: task.context || u.context,
+  };
+  await saveAgents(agents);
 }
 
 export async function deleteAgent(id: string): Promise<boolean> {

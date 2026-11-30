@@ -4,7 +4,7 @@ import { z } from "zod";
 import { post, update } from "./chat.js";
 import { ask } from "./approvals.js";
 import { agentServers } from "./servers.js";
-import { type Agent, createAgent, getAgent, loadAgents, updateAgent } from "./store.js";
+import { type Agent, createAgent, getAgent, loadAgents, recordUsage, updateAgent } from "./store.js";
 
 /** Guards so nothing runs away: turns per task and how deep delegation may go. */
 export const LIMITS = { maxTurns: 30, maxDepth: 3 };
@@ -15,7 +15,7 @@ const running = new Map<string, Running>();
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
 
 const TEAM_RULES = `
-You are one agent in a team chat (#team) inside MCP Hub. A person reads everything you write
+You are one agent in a team chat (#team) inside Meshora. A person reads everything you write
 and must approve tool calls that change things. Keep messages short and say what you did.
 Use mcp__team__list_agents to see the team and mcp__team__delegate_task to hand work to the
 agent best suited to it; you get their answer back. If no agent fits and a new one would help,
@@ -86,6 +86,7 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
   running.set(agent.id, { taskId: task.id, abort, done: new Promise<void>((r) => (finished = r)) });
   let answer = "";
   let sessionId: string | undefined;
+  const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
 
   try {
     const { servers, skipped } = await agentServers(agent.servers);
@@ -130,6 +131,9 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     for await (const m of messages) {
       if ("session_id" in m && typeof m.session_id === "string") sessionId = m.session_id;
       if (m.type === "assistant" && m.parent_tool_use_id === null) {
+        const u = m.message.usage;
+        // What the model read this turn = the conversation it carries forward
+        if (u) spent.context = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
         for (const block of m.message.content) {
           if (block.type === "text" && block.text.trim()) {
             await post({ kind: "text", from: agent.id, taskId: task.id, text: block.text.trim() });
@@ -137,6 +141,12 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
         }
       } else if (m.type === "result") {
         answer = m.subtype === "success" ? m.result : `Stopped early (${m.subtype.replace(/_/g, " ")}).`;
+        const u = m.usage;
+        if (u) {
+          spent.inputTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+          spent.outputTokens = u.output_tokens ?? 0;
+        }
+        spent.costUsd = m.total_cost_usd ?? 0;
         if (m.subtype !== "success") await post({ kind: "error", from: agent.id, taskId: task.id, text: answer });
       }
     }
@@ -151,6 +161,7 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     if (sessionId && sessionId !== agent.sessionId) {
       await updateAgent(agent.id, { sessionId }).catch(() => undefined);
     }
+    if (spent.inputTokens || spent.outputTokens || spent.context) await recordUsage(agent.id, spent).catch(() => undefined);
     finished();
   }
   return answer || "(no answer)";

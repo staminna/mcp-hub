@@ -45,6 +45,8 @@ export interface SkillEntry {
   id: string;
   source: string;
   path: string;
+  /** The path with ~ for home, for showing */
+  shortPath?: string;
   name: string;
   description: string;
 }
@@ -54,6 +56,7 @@ export interface MemoryEntry {
   projectDir: string;
   file: string;
   path: string;
+  shortPath?: string;
   name: string;
   description: string;
   type?: string;
@@ -89,6 +92,7 @@ export interface Agent {
   canDelegate: boolean;
   sessionId?: string;
   running?: boolean;
+  usage?: { tasks: number; inputTokens: number; outputTokens: number; costUsd: number; context: number };
 }
 export type NewAgent = Partial<Omit<Agent, "id">> & { name: string };
 
@@ -104,6 +108,38 @@ export interface ChatMessage {
   input?: string;
   status?: "running" | "done" | "failed" | "stopped" | "pending" | "allowed" | "denied";
 }
+
+/** A folder the team works in: the hub's own and each agent's, with its git state. */
+export interface Project {
+  path: string;
+  shortPath: string;
+  name: string;
+  agents: string[];
+  hub: boolean;
+  git: null | {
+    branch: string;
+    branches: string[];
+    changes: number;
+    upstream?: string;
+    ahead: number;
+    behind: number;
+    lastCommit?: { hash: string; subject: string; when: string };
+    repo?: string;
+  };
+}
+
+export interface GitHubStatus { connected: boolean; login?: string; source?: ".env" | "environment" | "gh"; error?: string }
+export interface GitHubRepo { fullName: string; description: string; defaultBranch: string; private: boolean; url: string; openIssues: number }
+export interface Issue {
+  number: number; title: string; body: string; state: string; author: string; labels: string[];
+  comments: number; createdAt: string; updatedAt: string; url: string;
+}
+export interface PullRequest extends Issue {
+  draft: boolean; merged: boolean; head: string; base: string;
+  mergeable?: boolean | null; mergeableState?: string; additions?: number; deletions?: number; changedFiles?: number;
+}
+export interface Comment { id: number; author: string; body: string; createdAt: string }
+export type ItemState = "open" | "closed" | "all";
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -194,6 +230,26 @@ export const api = {
   deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${q(id)}`),
   forgetAgent: (id: string) => request<{ removed: number }>("POST", `/api/agents/${q(id)}/forget`),
   newChat: () => request<{ ok: true }>("POST", "/api/chat/new"),
+
+  projects: () => request<Project[]>("GET", "/api/projects"),
+  githubStatus: () => request<GitHubStatus>("GET", "/api/github/status"),
+  repo: (repo: string) => request<GitHubRepo>("GET", `/api/github/repos/${repo}`),
+  branches: (repo: string) => request<string[]>("GET", `/api/github/repos/${repo}/branches`),
+  issues: (repo: string, state: ItemState = "open") => request<Issue[]>("GET", `/api/github/repos/${repo}/issues?state=${state}`),
+  createIssue: (repo: string, i: { title: string; body?: string }) => request<Issue>("POST", `/api/github/repos/${repo}/issues`, i),
+  updateIssue: (repo: string, n: number, i: { title?: string; body?: string; state?: "open" | "closed" }) =>
+    request<Issue>("PATCH", `/api/github/repos/${repo}/issues/${n}`, i),
+  deleteIssue: (repo: string, n: number) => request<void>("DELETE", `/api/github/repos/${repo}/issues/${n}`),
+  comments: (repo: string, n: number) => request<Comment[]>("GET", `/api/github/repos/${repo}/issues/${n}/comments`),
+  comment: (repo: string, n: number, body: string) => request<Comment>("POST", `/api/github/repos/${repo}/issues/${n}/comments`, { body }),
+  pulls: (repo: string, state: ItemState = "open") => request<PullRequest[]>("GET", `/api/github/repos/${repo}/pulls?state=${state}`),
+  pull: (repo: string, n: number) => request<PullRequest>("GET", `/api/github/repos/${repo}/pulls/${n}`),
+  createPull: (repo: string, p: { title: string; head: string; base: string; body?: string; draft?: boolean }) =>
+    request<PullRequest>("POST", `/api/github/repos/${repo}/pulls`, p),
+  updatePull: (repo: string, n: number, p: { title?: string; body?: string; state?: "open" | "closed"; base?: string }) =>
+    request<PullRequest>("PATCH", `/api/github/repos/${repo}/pulls/${n}`, p),
+  merge: (repo: string, n: number, method: "merge" | "squash" | "rebase") =>
+    request<{ merged: boolean; message: string; sha: string }>("PUT", `/api/github/repos/${repo}/pulls/${n}/merge`, { method }),
   chat: () => request<ChatMessage[]>("GET", "/api/chat"),
   say: (text: string) => request<{ message: ChatMessage; started: string[] }>("POST", "/api/chat", { text }),
   decide: (id: string, decision: "allow" | "deny" | "always") =>

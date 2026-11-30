@@ -37,7 +37,7 @@ export function summarise(report: XrayReport, costs: Record<string, XrayCost> | 
 export function shareText(s: XraySummary, days: number): string {
   const cost = s.tokens === undefined ? "" :
     ` Their tool definitions take ~${count(s.tokens)} tokens of every conversation, ~${count(s.unusedTokens!)} of that for servers I didn't use.`;
-  return `My MCP setup: ${some(s.servers, "server")} in ${some(s.editors, "editor")}, ${s.used} used in the last ${some(days, "day")}.${cost} Measured with MCP Hub.`;
+  return `My MCP setup: ${some(s.servers, "server")} in ${some(s.editors, "editor")}, ${s.used} used in the last ${some(days, "day")}.${cost} Measured with Meshora.`;
 }
 
 const CARD = { width: 1200, height: 630 };
@@ -62,7 +62,7 @@ export function cardSvg(s: XraySummary, days: number): string {
     `<rect width="100%" height="100%" fill="#161b24"/>` +
     `<text x="80" y="120" font-size="44" font-weight="700" fill="#e8ecf2">My MCP setup, X-rayed</text>` +
     rows +
-    `<text x="80" y="590" font-size="24" fill="#aab3c0">Measured with MCP Hub</text>` +
+    `<text x="80" y="590" font-size="24" fill="#aab3c0">Measured with Meshora</text>` +
     `</svg>`;
 }
 

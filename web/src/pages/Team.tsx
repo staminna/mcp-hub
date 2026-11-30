@@ -3,6 +3,7 @@ import { api, type Agent, type ChatMessage, type McpServer } from "../api.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
 import { ConfirmButton, Loading, PageHeader, Spinner, Tag } from "../components/ui.tsx";
+import { ProjectPanel } from "../components/ProjectPanel.tsx";
 
 const STATUS_TEXT: Record<NonNullable<ChatMessage["status"]>, { text: string; cls: string }> = {
   running: { text: "Working", cls: "lamp-checking" },
@@ -341,6 +342,8 @@ function Thread({ messages }: { messages: ChatMessage[] }) {
 export function Team() {
   const agents = useApi(api.agents, "Couldn't load agents");
   const servers = useApi(api.servers, "Couldn't load servers");
+  const projects = useApi(api.projects, "Couldn't load the projects");
+  const github = useApi(api.githubStatus, "Couldn't reach GitHub");
   const messages = useChat();
   const toast = useToast();
   const [adding, setAdding] = useState(false);
@@ -350,12 +353,16 @@ export function Team() {
 
   useEffect(() => { end.current?.scrollIntoView?.({ block: "end" }); }, [count]);
   // An agent's "Working" light follows its tasks
-  useEffect(() => { if (agents.data) agents.reload(); }, [running]);
+  useEffect(() => {
+    if (agents.data) agents.reload();
+    // Agents change files and branches: read the project's git state again when work starts or ends
+    if (projects.data) projects.reload();
+  }, [running]);
 
   if (!agents.data || !messages) return <Loading label="Loading the team…" />;
 
   return (
-    <div className="page page-wide">
+    <div className="page page-full">
       <PageHeader
         title="Team"
         subtitle={<>Claude agents that work in <b>#team</b> with you. Mention one with <code>@</code> to give it a task. Anything that changes something waits for your Allow.</>}
@@ -363,7 +370,7 @@ export function Team() {
       />
       <div className="team">
         <aside className="team-side">
-          {adding && <AgentForm servers={servers.data ?? []} onDone={(created) => { setAdding(false); if (created) agents.reload(); }} />}
+          {adding && <AgentForm servers={servers.data ?? []} onDone={(created) => { setAdding(false); if (created) { agents.reload(); projects.reload(); } }} />}
           <ul className="agents">
             {agents.data.map((a) => <AgentCard key={a.id} a={a} onChanged={agents.reload} />)}
             {agents.data.length === 0 && !adding && <li className="agent muted">No agents yet. Create one to start.</li>}
@@ -391,6 +398,7 @@ export function Team() {
           </ul>
           <Composer agents={agents.data} />
         </section>
+        {projects.data && <ProjectPanel projects={projects.data} agents={agents.data} messages={messages} github={github.data} />}
       </div>
     </div>
   );

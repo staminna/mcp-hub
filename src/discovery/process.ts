@@ -25,6 +25,7 @@ export async function findRunningMcpProcesses(): Promise<DiscoveryResult[]> {
       if (
         lower.includes("mcp") &&
         !lower.includes("mcp-hub") &&
+        !lower.includes("meshora") &&
         !lower.includes("grep")
       ) {
         // Extract the command part

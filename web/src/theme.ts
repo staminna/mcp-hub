@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
-const KEY = "mcp-hub-theme";
+const KEY = "meshora-theme";
 
 /** What you picked last time; otherwise the system's light or dark setting. */
 export function initialTheme(): Theme {

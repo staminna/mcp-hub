@@ -1,10 +1,10 @@
 {
-  "name": "mcp-hub",
-  "version": "1.1.0",
-  "description": "Central MCP Server Manager — single source of truth for all IDE MCP configs",
+  "name": "meshora",
+  "version": "1.2.0",
+  "description": "Meshora — one list of MCP servers for every editor, plus a team of Claude agents",
   "type": "module",
   "bin": {
-    "mcp-hub": "./dist/index.js"
+    "meshora": "./dist/index.js"
   },
   "files": [
     "dist",
@@ -16,7 +16,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/staminna/mcp-hub.git"
+    "url": "git+https://github.com/staminna/meshora.git"
   },
   "scripts": {
     "build": "npm run clean && tsc && vite build --config web/vite.config.ts",

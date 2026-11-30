@@ -114,7 +114,7 @@ describe("X-ray", () => {
     installFakeApi();
     const { user } = renderWithToasts(<Xray />);
     await user.click(await screen.findByText("Copy as text"));
-    expect(await navigator.clipboard.readText()).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 30 days. Measured with MCP Hub.");
+    expect(await navigator.clipboard.readText()).toBe("My MCP setup: 3 servers in 2 editors, 1 used in the last 30 days. Measured with Meshora.");
     expect(await screen.findByText("Numbers only: no server names, paths or keys.")).toBeTruthy();
 
     // jsdom can't draw: without a canvas the download fails, and the page says so instead of doing nothing

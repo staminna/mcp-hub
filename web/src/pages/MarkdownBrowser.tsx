@@ -53,7 +53,7 @@ export function MarkdownBrowser({ kind }: { kind: ContentKind }) {
       await api.saveContent(kind, selected.path, draft);
       setDoc(await api.readContent(kind, selected.path));
       setDraft(null);
-      toast.success("Saved", selected.path);
+      toast.success("Saved", selected.shortPath ?? selected.path);
       entries.reload();
     } catch (err) {
       toast.error("Couldn't save", (err as Error).message);
@@ -111,7 +111,7 @@ export function MarkdownBrowser({ kind }: { kind: ContentKind }) {
               <div className="md-doc-head">
                 <div className="min0">
                   <h2>{selected.name}</h2>
-                  <div className="mono muted wrap">{selected.path}</div>
+                  <div className="mono muted wrap">{selected.shortPath ?? selected.path}</div>
                 </div>
                 <div className="row">
                   {draft !== null ? (

@@ -2,7 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "url";
 
-// The dashboard is built into dist/web and served by `mcp-hub serve`.
+// The dashboard is built into dist/web and served by `meshora serve`.
 // In dev (`npm run dev:web`) Vite serves it on :5173 and proxies /api to `serve`.
 export default defineConfig({
   root: fileURLToPath(new URL(".", import.meta.url)),

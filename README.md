@@ -1,10 +1,14 @@
-# MCP Hub
+# Meshora
 
-One list of MCP servers (`mcp-hub.json`) synced into every editor's config, an X-ray of
-what your editors really have and use, and a dashboard to find new servers and skills and
-to browse and edit your skills and memories.
+One list of MCP servers (`mcp-hub.json`) synced into every editor's config, a team of
+Claude agents you work with in a chat, GitHub issues and pull requests, an X-ray of what
+your editors really have and use, and a dashboard to find new servers and skills and to
+browse and edit your skills and memories.
 
-![Servers page: each row is a server, each column an editor; dots show where it syncs](docs/screenshots/servers.jpg)
+*Formerly MCP Hub. The data files keep their names (`mcp-hub.json`, `~/.mcp-hub`,
+`MCP_HUB_HOME`), so an existing setup keeps working as it is.*
+
+![Team page: agents on the left, the #team chat in the middle, the project column on the right](docs/screenshots/team.jpg)
 
 ```bash
 npm install
@@ -22,7 +26,7 @@ and moves any tokens it finds into `.env`.
 docker compose up -d --build   # http://localhost:3847, this machine only
 ```
 
-`docker-compose.yml` builds the `mcp-hub:1.1.0` image and keeps your data on the host:
+`docker-compose.yml` builds the `meshora:1.2.0` image and keeps your data on the host:
 `mcp-hub.json`, `.env`, `agents.json`, `chat/` and `workspaces/` stay in this folder (or
 the one in `MCP_HUB_DATA`), so the container and `npm run dev` share them. The image holds
 none of them (`.dockerignore`). The port is published on `127.0.0.1` only; change it with
@@ -43,13 +47,13 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 511 tests (backend + dashboard)
+npm test                # 539 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 99.9% | 99.4% | 100% | 99.9% |
+| 99.9% | 98.9% | 99.6% | 99.9% |
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
@@ -146,9 +150,10 @@ leave the hub.
 
 ### Pages
 
-Screenshots use demo data from `mcp-hub.example.json` (with a few editors switched off and
-sample editor configs, so every kind of dot shows), in the Night vision palette. Find servers and Find skills show
-public data from npm and GitHub.
+Screenshots use demo data: `mcp-hub.example.json` with a few editors switched off and
+sample editor configs (so every kind of dot shows), six demo agents in a demo git project,
+sample skills and memories. Find servers, Find skills and GitHub show public data from
+npm and GitHub. They're in the light palette; **Night vision** switches every page to dark.
 
 **Add server** has a paste box: paste an editor's JSON (a whole `mcpServers` block, or a
 single `"name": { … }` entry, trailing commas and all). One server fills the form; several
@@ -156,6 +161,7 @@ can be added in one go.
 
 | | |
 |---|---|
+| **Team**: Claude agents in a chat, with the project they work in on the right<br>![Team](docs/screenshots/team.jpg) | **GitHub**: issues and pull requests of your projects; create, edit, comment, close, merge<br>![GitHub](docs/screenshots/github.jpg) |
 | **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
 | **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
@@ -190,6 +196,33 @@ the hub servers you tick for it.
 - One task per agent at a time; a task stops after 30 turns.
 - Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages,
   plus old channels) and `workspaces/`. After a restart, nothing is running or waiting.
+
+**The project column** (right of #team, below it on narrow screens) shows the folder the
+agents work in; pick another from the list (the Meshora folder and every agent's folder):
+
+- **Repository**: branch and its upstream, changed files, commits to push or pull, the
+  last commit, recent branches, and the GitHub repo when `origin` is on GitHub.
+- **In progress**: tasks agents are running here, approvals waiting for you, and the
+  repo's open pull requests and issues.
+- **Context and tokens**: per agent, how much conversation it carries into its next task
+  (its context), the tokens it has used and what that cost, with a total. "fresh" means
+  it starts its next task without memory.
+- **Status**: who Meshora is signed in to GitHub as, and how many agents are working.
+
+### GitHub
+
+Issues and pull requests of your projects' GitHub repos, or any repo you type as
+`owner/name`.
+
+- **Issues**: list (open, closed, all), create, edit title and description, comment,
+  close, reopen, and delete (deleting needs admin rights on the repo; it asks first).
+- **Pull requests**: list, open one (pick the branch, the base and whether it's a draft),
+  see its files, additions and whether it can merge, edit, comment, close, reopen, and
+  **merge** (squash, merge commit or rebase; it asks first). Drafts can't be merged.
+- **Signing in**: `GITHUB_TOKEN` (or `GH_TOKEN`) from `.env`, set on the Secrets page; else
+  from the environment; else your GitHub CLI login (`gh auth login`). The token stays on
+  the server: the page only learns who you're signed in as.
+- Everything you do here goes to GitHub straight away.
 
 ### X-ray
 
@@ -346,6 +379,8 @@ else) is caught before an auto-sync writes anything.
   60 anonymous requests an hour; each repo's list is kept for 10 minutes to stay under it.
 - Everything from the MCP Registry is treated as untrusted text: links are http(s) only,
   and a package whose name could pass as a command flag gets no "Use this" button.
+- GitHub calls go only to `api.github.com`, for an `owner/name` that's checked first, and
+  only with the fields each action needs. The token is never sent to the browser.
 - The hub folder (`mcp-hub.json`, `.env`) is this project when you run from a clone, and
   `~/.mcp-hub` when the hub is installed as a package; override with `MCP_HUB_HOME`.
 - Always run `diff` before `sync`.
