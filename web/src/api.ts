@@ -92,9 +92,17 @@ export interface Agent {
   canDelegate: boolean;
   sessionId?: string;
   running?: boolean;
-  usage?: { tasks: number; inputTokens: number; outputTokens: number; costUsd: number; context: number };
+  usage?: { tasks: number; inputTokens: number; outputTokens: number; costUsd: number; context: number; day?: string; dayCostUsd?: number };
+  /** Work in its own git worktree on meshora/<id> (default on). */
+  ownBranch?: boolean;
+  /** Its own caps, if set; `caps` is what's in force (its own or the defaults). */
+  budget?: { taskUsd?: number; dayUsd?: number };
+  caps?: { taskUsd: number; dayUsd: number };
+  spentToday?: number;
 }
+export interface Limits { maxTurns: number; maxDepth: number; taskUsd: number; dayUsd: number }
 export type NewAgent = Partial<Omit<Agent, "id">> & { name: string };
+export interface AgentBranch { agent: string; branch: string; changes: number; ahead: number }
 
 export interface ChatMessage {
   id: string;
@@ -126,6 +134,8 @@ export interface Project {
     lastCommit?: { hash: string; subject: string; when: string };
     repo?: string;
   };
+  /** Agents' own branches in this repo. */
+  agentBranches?: AgentBranch[];
 }
 
 export interface GitHubStatus { connected: boolean; login?: string; source?: ".env" | "environment" | "gh"; error?: string }
@@ -225,8 +235,9 @@ export const api = {
   },
 
   agents: () => request<Agent[]>("GET", "/api/agents"),
+  limits: () => request<Limits>("GET", "/api/agents/limits"),
   createAgent: (a: NewAgent) => request<Agent>("POST", "/api/agents", a),
-  updateAgent: (id: string, a: Partial<Agent> & { resetMemory?: boolean }) => request<Agent>("PUT", `/api/agents/${q(id)}`, a),
+  updateAgent: (id: string, a: Partial<Omit<Agent, "budget">> & { resetMemory?: boolean; budget?: Agent["budget"] | null }) => request<Agent>("PUT", `/api/agents/${q(id)}`, a),
   deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${q(id)}`),
   forgetAgent: (id: string) => request<{ removed: number }>("POST", `/api/agents/${q(id)}/forget`),
   newChat: () => request<{ ok: true }>("POST", "/api/chat/new"),

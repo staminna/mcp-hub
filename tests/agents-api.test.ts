@@ -62,6 +62,18 @@ describe("agents API", () => {
   });
 });
 
+describe("caps over the API", () => {
+  it("sends the caps in force and today's spend, the defaults, and ignores session fields from the page", async () => {
+    await api("POST", "/api/agents", { name: "Ana", budget: { dayUsd: 3 } });
+    expect((await api("GET", "/api/agents")).json[0]).toMatchObject({ caps: { taskUsd: 2, dayUsd: 3 }, spentToday: 0, ownBranch: true });
+    expect((await api("GET", "/api/agents/limits")).json).toMatchObject({ taskUsd: 2, dayUsd: 10, maxTurns: 30 });
+    const r = await api("PUT", "/api/agents/ana", { sessionDir: "/evil", sessionCostUsd: 99, usage: { costUsd: 0 }, budget: { taskUsd: 1 } });
+    expect(r.json).not.toHaveProperty("sessionDir");
+    expect(r.json).not.toHaveProperty("sessionCostUsd");
+    expect(r.json.budget).toEqual({ taskUsd: 1 });
+  });
+});
+
 describe("forget and new chat", () => {
   it("forgets one agent: its messages and your messages for it alone go, the rest stays", async () => {
     await api("POST", "/api/agents", { name: "Ana" });

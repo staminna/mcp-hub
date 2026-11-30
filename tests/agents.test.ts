@@ -4,12 +4,17 @@ import { join } from "path";
 import { HUB_ENV_PATH, HUB_HOME } from "../src/config/defaults.js";
 import { saveConfig } from "../src/config/store.js";
 import {
-  AGENTS_PATH, createAgent, deleteAgent, getAgent, loadAgents, mentions, recordUsage, slug, updateAgent, workspaceDir,
+  AGENTS_PATH, createAgent, deleteAgent, getAgent, loadAgents, mentions, recordUsage, slug, spentToday, today, updateAgent, workspaceDir,
 } from "../src/agents/store.js";
 import { CHAT_PATH, chatEvents, forgetChat, post, readChat, update, type ChatMessage } from "../src/agents/chat.js";
 import { agentServers } from "../src/agents/servers.js";
 import { ask, decide, isWaiting, preview } from "../src/agents/approvals.js";
-import { LIMITS, isRunning, runTask, stopAgent, stopTask } from "../src/agents/runner.js";
+import { LIMITS, budgetFor, isRunning, runTask, stopAgent, stopTask } from "../src/agents/runner.js";
+import { WORKTREES_DIR, agentBranch, workplace } from "../src/agents/worktree.js";
+import { sys } from "../src/github/client.js";
+import { execFileSync } from "child_process";
+import { mkdirSync, realpathSync } from "fs";
+import { home } from "./helpers.js";
 import { server, config, write, read, remove } from "./helpers.js";
 
 type Opts = any;
@@ -60,7 +65,7 @@ beforeEach(async () => {
 describe("agent store", () => {
   it("creates agents with an @id from the name and safe defaults", async () => {
     const a = await createAgent({ name: "  Code Reviewer! ", instructions: " Review ", servers: ["local", 3 as any], canDelegate: true });
-    expect(a).toEqual({ id: "code-reviewer", name: "Code Reviewer!", instructions: "Review", servers: ["local"], cwd: workspaceDir("code-reviewer"), allowedTools: [], canDelegate: true });
+    expect(a).toEqual({ id: "code-reviewer", name: "Code Reviewer!", instructions: "Review", servers: ["local"], cwd: workspaceDir("code-reviewer"), allowedTools: [], canDelegate: true, ownBranch: true });
     expect(await loadAgents()).toEqual([a]);
     expect(await getAgent("CODE-REVIEWER")).toEqual(a);
     expect((await createAgent({ name: "B", cwd: "/tmp/x", allowedTools: ["Bash"] })).cwd).toBe("/tmp/x");
@@ -234,12 +239,12 @@ describe("runTask", () => {
       yield { ...done("ok"), usage: { input_tokens: 300, cache_read_input_tokens: 4000, cache_creation_input_tokens: 50, output_tokens: 80 }, total_cost_usd: 0.0123 };
     };
     await runTask("ana", "one");
-    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 1, inputTokens: 4350, outputTokens: 80, costUsd: 0.0123, context: 3200 });
+    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 1, inputTokens: 4350, outputTokens: 80, costUsd: 0.0123, context: 3200, day: today(), dayCostUsd: 0.0123 });
     sdk.script = async function* () { yield init(); yield { ...done("ok"), usage: {}, total_cost_usd: undefined }; };
     await runTask("ana", "nothing counted");
     expect((await getAgent("ana"))!.usage!.tasks).toBe(1);
     await recordUsage("ana", { inputTokens: 10, outputTokens: 1, costUsd: 0.1, context: 0 });
-    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 2, inputTokens: 4360, outputTokens: 81, costUsd: 0.1123, context: 3200 });
+    expect((await getAgent("ana"))!.usage).toEqual({ tasks: 2, inputTokens: 4360, outputTokens: 81, costUsd: 0.1123, context: 3200, day: today(), dayCostUsd: 0.1123 });
     expect((await updateAgent("ana", { resetMemory: true })).usage!.context).toBe(0);
     await recordUsage("ghost", { inputTokens: 1, outputTokens: 1, costUsd: 0, context: 1 });
     expect(await getAgent("ghost")).toBeUndefined();
@@ -336,6 +341,144 @@ describe("runTask", () => {
     await createAgent({ name: "Ana" });
     sdk.script = async function* () { await deleteAgent("ana"); yield init("s-new"); yield done("ok"); };
     expect(await runTask("ana", "x")).toBe("ok");
+  });
+});
+
+describe("own branch (git worktree)", () => {
+  const git = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, stdio: "pipe" }).toString().trim();
+  /** A repo with one commit and a sub folder. */
+  function repo(name: string, commit = true): string {
+    const dir = join(home(), "code", name);
+    mkdirSync(join(dir, "pkg"), { recursive: true });
+    git(dir, "init", "-q", "-b", "main");
+    if (commit) git(dir, "-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first");
+    return realpathSync(dir);
+  }
+  beforeEach(() => remove(WORKTREES_DIR));
+
+  it("gives an agent its own worktree on meshora/<id>, reused task after task, sub folder kept", async () => {
+    const dir = repo("app");
+    const ana = await createAgent({ name: "Ana", cwd: join(dir, "pkg") });
+    const place = await workplace(ana);
+    expect(place.branch).toBe(agentBranch("ana"));
+    expect(place.dir.startsWith(WORKTREES_DIR)).toBe(true);
+    expect(place.dir.endsWith("pkg")).toBe(true);
+    expect(git(place.dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("meshora/ana");
+    expect(git(dir, "rev-parse", "--abbrev-ref", "HEAD")).toBe("main"); // your checkout untouched
+    expect(await workplace(ana)).toEqual(place);
+    // the folder was deleted: the branch is reused in a new worktree
+    remove(WORKTREES_DIR);
+    expect((await workplace(ana)).dir).toBe(place.dir);
+  });
+
+  it("works in the folder itself when it's off, not a repo, or a repo without commits", async () => {
+    const plain = await createAgent({ name: "Plain", cwd: join(home(), "notes") });
+    expect(await workplace(plain)).toEqual({ dir: join(home(), "notes") });
+    const empty = await createAgent({ name: "Empty", cwd: repo("empty", false) });
+    expect(await workplace(empty)).toEqual({ dir: empty.cwd });
+    const off = await createAgent({ name: "Off", cwd: repo("off"), ownBranch: false });
+    expect(await workplace(off)).toEqual({ dir: off.cwd });
+  });
+
+  it("runs the task in the worktree, says so, and keeps its memory only in that folder", async () => {
+    const dir = repo("web");
+    await createAgent({ name: "Ana", cwd: dir });
+    await updateAgent("ana", { sessionId: "old", sessionDir: dir }); // a session from before it had a branch
+    sdk.script = async function* () { yield init("s-wt"); yield done("ok"); };
+    await runTask("ana", "one");
+    const opts = sdk.calls[0].options;
+    expect(opts.cwd.startsWith(WORKTREES_DIR)).toBe(true);
+    expect(opts.systemPrompt.append).toContain("branch meshora/ana");
+    expect(opts.resume).toBeUndefined(); // that session lives in another folder
+    const a = (await getAgent("ana"))!;
+    expect(a).toMatchObject({ sessionId: "s-wt", sessionDir: opts.cwd });
+    await runTask("ana", "two");
+    expect(sdk.calls[1].options).toMatchObject({ cwd: opts.cwd, resume: "s-wt" });
+  });
+
+  it("doesn't start Claude when the task is stopped while its worktree is set up", async () => {
+    await createAgent({ name: "Ana", cwd: repo("slow") });
+    const real = sys.run;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    sys.run = async (cmd, args, cwd) => { if (args[0] === "worktree" && args[1] === "add") await gate; return real(cmd, args, cwd); };
+    try {
+      const t = runTask("ana", "go");
+      await vi.waitFor(() => expect(isRunning("ana")).toBe(true));
+      stopAgent("ana");
+      release();
+      expect(await t).toBe("Stopped by the person in the chat.");
+      expect(sdk.calls).toHaveLength(0);
+    } finally {
+      sys.run = real;
+    }
+  });
+
+  it("fails the task when git can't make the worktree", async () => {
+    const dir = repo("busy");
+    await createAgent({ name: "Ana", cwd: dir });
+    git(dir, "branch", "meshora/ana");
+    const real = sys.run;
+    sys.run = async (cmd, args, cwd) => (args[0] === "worktree" && args[1] === "add" ? Promise.reject(new Error("already checked out")) : real(cmd, args, cwd));
+    try {
+      expect(await runTask("ana", "go")).toBe("Failed: already checked out");
+    } finally {
+      sys.run = real;
+    }
+  });
+});
+
+describe("spending caps", () => {
+  it("passes the per-task cap to Claude and explains when a task hits it", async () => {
+    await createAgent({ name: "Ana" });
+    await createAgent({ name: "Bo", budget: { taskUsd: 0.5, dayUsd: 3 } });
+    expect(budgetFor((await getAgent("ana"))!)).toEqual({ taskUsd: LIMITS.taskUsd, dayUsd: LIMITS.dayUsd });
+    sdk.script = async function* () { yield init(); yield { type: "result", subtype: "error_max_budget_usd", total_cost_usd: 0.51 }; };
+    expect(await runTask("bo", "big")).toBe("Stopped: this task reached its $0.50 cap. Raise it on @bo's card if it needs more.");
+    expect(sdk.calls[0].options.maxBudgetUsd).toBe(0.5);
+    expect((await chat()).at(-1)).toContain("reached its $0.50 cap");
+    expect((await getAgent("bo"))!.usage).toMatchObject({ costUsd: 0.51, dayCostUsd: 0.51 });
+  });
+
+  it("starts no task once today's spend reaches the daily cap", async () => {
+    await createAgent({ name: "Bo", budget: { dayUsd: 1 } });
+    await recordUsage("bo", { inputTokens: 1, outputTokens: 1, costUsd: 1.2, context: 0 });
+    const why = await runTask("bo", "more");
+    expect(why).toMatch(/spent \$1\.20 today; its daily cap is \$1\.00/);
+    expect(sdk.calls).toHaveLength(0);
+    expect((await chat()).some((l) => l.startsWith("task"))).toBe(false);
+    // a new day starts from zero
+    const a = (await getAgent("bo"))!;
+    expect(spentToday(a, "2000-01-01")).toBe(0);
+    expect(spentToday({ ...a, usage: undefined })).toBe(0);
+  });
+
+  it("counts only this task's cost when a session is resumed", async () => {
+    await createAgent({ name: "Ana" });
+    sdk.script = async function* () { yield init("s1"); yield { ...done("ok"), total_cost_usd: 0.3, usage: { output_tokens: 1 } }; };
+    await runTask("ana", "one");
+    sdk.script = async function* () { yield init("s1"); yield { ...done("ok"), total_cost_usd: 0.45, usage: { output_tokens: 1 } }; };
+    await runTask("ana", "two");
+    expect(sdk.calls[1].options.resume).toBe("s1");
+    const a = (await getAgent("ana"))!;
+    expect(a.usage).toMatchObject({ tasks: 2, costUsd: 0.45, dayCostUsd: 0.45 });
+    expect(a.sessionCostUsd).toBe(0.45);
+    // after Forget, the next session is new and its whole cost counts
+    await updateAgent("ana", { resetMemory: true });
+    expect((await getAgent("ana"))!).not.toHaveProperty("sessionCostUsd");
+    sdk.script = async function* () { yield init("s2"); yield { ...done("ok"), total_cost_usd: 0.1, usage: { output_tokens: 1 } }; };
+    await runTask("ana", "three");
+    expect((await getAgent("ana"))!.usage!.costUsd).toBe(0.55);
+  });
+
+  it("keeps only sensible caps and the own-branch switch", async () => {
+    await createAgent({ name: "Ana", budget: { taskUsd: -1, dayUsd: "x" as any } });
+    expect((await getAgent("ana"))!.budget).toBeUndefined();
+    expect((await updateAgent("ana", { budget: { taskUsd: 1.234 } })).budget).toEqual({ taskUsd: 1.23, dayUsd: undefined });
+    expect((await updateAgent("ana", { budget: null as any })).budget).toBeUndefined();
+    expect((await updateAgent("ana", { ownBranch: false })).ownBranch).toBe(false);
+    expect((await updateAgent("ana", { ownBranch: true, sessionDir: "", sessionCostUsd: "x" as any })).ownBranch).toBe(true);
+    expect(today(new Date(2026, 0, 5))).toBe("2026-01-05");
   });
 });
 

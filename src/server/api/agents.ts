@@ -1,17 +1,23 @@
 import { Router } from "express";
 import { route } from "../route.js";
-import { createAgent, deleteAgent, loadAgents, mentions, updateAgent } from "../../agents/store.js";
+import { createAgent, deleteAgent, loadAgents, mentions, spentToday, updateAgent } from "../../agents/store.js";
 import { chatEvents, newChat, post, readChat, removeMessages, type ChatMessage } from "../../agents/chat.js";
 import { decide, type Decision } from "../../agents/approvals.js";
-import { isRunning, runTask, stopAgent, stopAndWait, stopTask } from "../../agents/runner.js";
+import { LIMITS, budgetFor, isRunning, runTask, stopAgent, stopAndWait, stopTask } from "../../agents/runner.js";
 
 /** Agents go out as stored: server ids only, never .env values or resolved secrets. */
 export const agentsRouter = Router();
 
 agentsRouter.get("/", route(async (_req, res) => {
   const agents = await loadAgents();
-  res.json(agents.map((a) => ({ ...a, running: isRunning(a.id) })));
+  // caps: the ones in force (its own or the defaults); spentToday: for the daily cap
+  res.json(agents.map((a) => ({ ...a, running: isRunning(a.id), caps: budgetFor(a), spentToday: spentToday(a) })));
 }));
+
+// The default caps and limits, for the New agent form
+agentsRouter.get("/limits", (_req, res) => {
+  res.json(LIMITS);
+});
 
 agentsRouter.post("/", route(async (req, res) => {
   try {
@@ -23,7 +29,9 @@ agentsRouter.post("/", route(async (req, res) => {
 
 agentsRouter.put("/:id", route(async (req, res) => {
   try {
-    res.json(await updateAgent(req.params.id, req.body ?? {}));
+    // Session bookkeeping and usage belong to the runner, not to the page
+    const { sessionDir: _d, sessionCostUsd: _c, usage: _u, ...patch } = req.body ?? {};
+    res.json(await updateAgent(req.params.id, patch));
   } catch (err) {
     res.status(404).json({ error: (err as Error).message });
   }

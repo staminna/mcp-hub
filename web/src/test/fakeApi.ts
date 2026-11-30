@@ -234,9 +234,11 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       }
     }
     if (key === "GET /api/agents") return json(st.agents);
+    if (key === "GET /api/agents/limits") return json({ maxTurns: 30, maxDepth: 3, taskUsd: 2, dayUsd: 10 });
     if (key === "POST /api/agents") {
       const a: Agent = { id: body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: body.name, instructions: body.instructions ?? "",
-        servers: body.servers ?? [], cwd: body.cwd || "/hub/workspaces/x", allowedTools: [], canDelegate: Boolean(body.canDelegate) };
+        servers: body.servers ?? [], cwd: body.cwd || "/hub/workspaces/x", allowedTools: [], canDelegate: Boolean(body.canDelegate),
+        ownBranch: body.ownBranch !== false, ...(body.budget ? { budget: body.budget } : {}) };
       st.agents.push(a);
       return json(a, 201);
     }

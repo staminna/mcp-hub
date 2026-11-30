@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { route } from "../route.js";
 import { GitHubError, github, githubToken } from "../../github/client.js";
 import { listProjects } from "../../github/git.js";
+import { branchStatus } from "../../agents/worktree.js";
 import { loadAgents } from "../../agents/store.js";
 import { HUB_HOME } from "../../config/defaults.js";
 
@@ -203,5 +204,9 @@ githubRouter.put("/repos/:owner/:repo/pulls/:number/merge", gh(async (req, res) 
 export const projectsRouter = Router();
 
 projectsRouter.get("/", route(async (_req, res) => {
-  res.json(await listProjects(HUB_HOME, await loadAgents()));
+  const agents = await loadAgents();
+  const projects = await listProjects(HUB_HOME, agents);
+  // Each agent's own branch, shown under the project it works in
+  const branches = await Promise.all(agents.map(async (a) => ({ cwd: a.cwd, status: await branchStatus(a) })));
+  res.json(projects.map((p) => ({ ...p, agentBranches: branches.filter((b) => b.cwd === p.path && b.status).map((b) => b.status) })));
 }));

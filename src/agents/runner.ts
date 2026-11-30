@@ -1,13 +1,19 @@
-import { mkdir } from "fs/promises";
 import { query, createSdkMcpServer, tool, type PermissionResult } from "@anthropic-ai/claude-agent-sdk";
 import { z } from "zod";
 import { post, update } from "./chat.js";
 import { ask } from "./approvals.js";
 import { agentServers } from "./servers.js";
-import { type Agent, createAgent, getAgent, loadAgents, recordUsage, updateAgent } from "./store.js";
+import { type Agent, createAgent, getAgent, loadAgents, recordUsage, spentToday, updateAgent } from "./store.js";
+import { workplace } from "./worktree.js";
 
-/** Guards so nothing runs away: turns per task and how deep delegation may go. */
-export const LIMITS = { maxTurns: 30, maxDepth: 3 };
+/**
+ * Guards so nothing runs away: turns per task, how deep delegation may go, and the default
+ * spending caps in USD (each agent can have its own): per task, and per agent per day.
+ */
+export const LIMITS = { maxTurns: 30, maxDepth: 3, taskUsd: 2, dayUsd: 10 };
+
+export const budgetFor = (a: Agent) => ({ taskUsd: a.budget?.taskUsd ?? LIMITS.taskUsd, dayUsd: a.budget?.dayUsd ?? LIMITS.dayUsd });
+const usd = (n: number) => `$${n.toFixed(2)}`;
 
 interface Running { taskId: string; abort: AbortController; done: Promise<void> }
 const running = new Map<string, Running>();
@@ -79,6 +85,12 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     await post({ kind: "error", from: agent.id, text: `@${agent.id} is busy with another task. Try again when it's done.` });
     return `@${agent.id} is busy with another task.`;
   }
+  const budget = budgetFor(agent);
+  if (spentToday(agent) >= budget.dayUsd) {
+    const why = `@${agent.id} has spent ${usd(spentToday(agent))} today; its daily cap is ${usd(budget.dayUsd)}. Raise the cap on its card, or try tomorrow.`;
+    await post({ kind: "error", from: agent.id, text: why });
+    return why;
+  }
 
   const task = await post({ kind: "task", from: agent.id, by, text: prompt, status: "running" });
   const abort = new AbortController();
@@ -86,6 +98,9 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
   running.set(agent.id, { taskId: task.id, abort, done: new Promise<void>((r) => (finished = r)) });
   let answer = "";
   let sessionId: string | undefined;
+  let sessionDir: string | undefined;
+  let sessionStartCost = 0;
+  let sessionCost: number | undefined;
   const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
 
   try {
@@ -93,7 +108,17 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     for (const s of skipped) {
       await post({ kind: "error", from: agent.id, taskId: task.id, text: `Not using ${s.id}: it ${s.reason}.` });
     }
-    await mkdir(agent.cwd, { recursive: true });
+    const place = await workplace(agent);
+    // Claude finds a session only from the folder it ran in; elsewhere it starts fresh
+    const resume = agent.sessionId && (agent.sessionDir ?? agent.cwd) === place.dir ? agent.sessionId : undefined;
+    const where = place.branch
+      ? `\n\nYou work in your own git worktree on branch ${place.branch}, not in the person's checkout. Commit your work there with clear messages; don't switch branches or push unless asked.`
+      : "";
+    sessionDir = place.dir;
+    // A resumed session reports its cost since it began; this task's share is the difference
+    sessionStartCost = resume ? agent.sessionCostUsd ?? 0 : 0;
+    // Stopped while its worktree was being set up: don't start Claude at all
+    if (abort.signal.aborted) throw new Error("stopped");
 
     const canUseTool = async (toolName: string, input: Record<string, unknown>, { signal }: { signal: AbortSignal }): Promise<PermissionResult> => {
       const decision = await ask(agent, task.id, toolName, input, signal);
@@ -112,8 +137,8 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     const messages = query({
       prompt,
       options: {
-        cwd: agent.cwd,
-        systemPrompt: { type: "preset", preset: "claude_code", append: `${TEAM_RULES}\n\nYour role (@${agent.id}, ${agent.name}):\n${agent.instructions}` },
+        cwd: place.dir,
+        systemPrompt: { type: "preset", preset: "claude_code", append: `${TEAM_RULES}${where}\n\nYour role (@${agent.id}, ${agent.name}):\n${agent.instructions}` },
         // Only what the hub gives it. settingSources: [] alone isn't enough: claude.ai
         // connectors come with the login, skills and auto-memory load by default.
         settingSources: [],
@@ -122,9 +147,10 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
         settings: { disableClaudeAiConnectors: true, autoMemoryEnabled: false },
         mcpServers: { ...servers, team: teamServer(agent, depth) },
         maxTurns: LIMITS.maxTurns,
+        maxBudgetUsd: budget.taskUsd,
         abortController: abort,
         canUseTool,
-        ...(agent.sessionId ? { resume: agent.sessionId } : {}),
+        ...(resume ? { resume } : {}),
       },
     });
 
@@ -140,13 +166,18 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
           }
         }
       } else if (m.type === "result") {
-        answer = m.subtype === "success" ? m.result : `Stopped early (${m.subtype.replace(/_/g, " ")}).`;
+        answer = m.subtype === "success" ? m.result
+          : m.subtype === "error_max_budget_usd" ? `Stopped: this task reached its ${usd(budget.taskUsd)} cap. Raise it on @${agent.id}'s card if it needs more.`
+          : `Stopped early (${m.subtype.replace(/_/g, " ")}).`;
         const u = m.usage;
         if (u) {
           spent.inputTokens = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
           spent.outputTokens = u.output_tokens ?? 0;
         }
-        spent.costUsd = m.total_cost_usd ?? 0;
+        if (typeof m.total_cost_usd === "number") {
+          sessionCost = m.total_cost_usd;
+          spent.costUsd = Math.max(0, m.total_cost_usd - sessionStartCost);
+        }
         if (m.subtype !== "success") await post({ kind: "error", from: agent.id, taskId: task.id, text: answer });
       }
     }
@@ -158,10 +189,10 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     await update(task.id, { status: stopped ? "stopped" : "failed" });
   } finally {
     running.delete(agent.id);
-    if (sessionId && sessionId !== agent.sessionId) {
-      await updateAgent(agent.id, { sessionId }).catch(() => undefined);
+    if (sessionId && (sessionId !== agent.sessionId || sessionDir !== agent.sessionDir || sessionCost !== undefined)) {
+      await updateAgent(agent.id, { sessionId, sessionDir, ...(sessionCost !== undefined ? { sessionCostUsd: sessionCost } : {}) }).catch(() => undefined);
     }
-    if (spent.inputTokens || spent.outputTokens || spent.context) await recordUsage(agent.id, spent).catch(() => undefined);
+    if (spent.inputTokens || spent.outputTokens || spent.context || spent.costUsd) await recordUsage(agent.id, spent).catch(() => undefined);
     finished();
   }
   return answer || "(no answer)";

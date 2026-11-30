@@ -47,7 +47,7 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 539 tests (backend + dashboard)
+npm test                # 552 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
@@ -62,6 +62,9 @@ loads, and `tests/isolation.test.ts` fails the run if any path escapes it. SSH, 
 npm, the MCP Registry and GitHub are faked; health checks start real `node` processes and a
 local HTTP server.
 The HTML report is written to `coverage/`.
+
+**CI**: `.github/workflows/ci.yml` runs the type checks, the build and the tests with coverage
+on Linux for every push to `main` and every pull request.
 
 ## Commands
 
@@ -193,9 +196,20 @@ the hub servers you tick for it.
   messages that mention only it.
 - **New chat** (top of #team) stops every task, empties the channel and wipes every
   agent's memory. The old channel is kept on disk as `chat/team-<time>.jsonl`.
+- **Each agent works on its own branch.** When its folder is a git repo, it gets its own
+  worktree on `meshora/<name>` (in the hub's `worktrees/`), made on its first task and
+  reused after that. It never edits your checkout or another agent's files, and its
+  commits wait on its branch for you to review, merge or open a pull request from. Turn
+  it off per agent (**Work on its own branch**) to have it work in the folder itself. The
+  project column lists each agent's branch with its commits and uncommitted files.
+- **Spending caps.** A task stops at **$2** (the agent says so in #team), and an agent
+  starts no new task once it has spent **$10** today. Change both per agent with
+  **Change caps** on its card; the card shows today's spend against the cap. Costs are
+  Claude's own estimates.
 - One task per agent at a time; a task stops after 30 turns.
 - Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages,
-  plus old channels) and `workspaces/`. After a restart, nothing is running or waiting.
+  plus old channels), `workspaces/` and `worktrees/` (removing an agent leaves its
+  worktree and branch, which may hold its work). After a restart, nothing is running or waiting.
 
 **The project column** (right of #team, below it on narrow screens) shows the folder the
 agents work in; pick another from the list (the Meshora folder and every agent's folder):
