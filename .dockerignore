@@ -1,0 +1,23 @@
+# Never bake secrets or your own data into the image
+.env
+mcp-hub.json
+agents.json
+chat/
+workspaces/
+registered_agents.json
+task_agent_mapping.json
+.claude/
+.trail/
+.vscode/
+# Rebuilt inside the image
+node_modules/
+dist/
+coverage/
+graft/
+docs/
+captures/
+splats/
+assets/
+tests/
+*.tgz
+.git/

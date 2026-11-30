@@ -1,0 +1,31 @@
+# MCP Hub in Docker: the dashboard at http://localhost:3847, reachable from this machine only.
+#
+#   docker compose up -d --build
+#
+# Your data (mcp-hub.json, .env, agents.json, chat/, workspaces/) stays in MCP_HUB_DATA on
+# the host, by default this folder, so the container and `npm run dev` share it.
+# Nothing private is copied into the image (see .dockerignore).
+services:
+  mcp-hub:
+    build: .
+    image: mcp-hub:1.1.0
+    restart: unless-stopped
+    ports:
+      # 127.0.0.1 only: the dashboard can read and change your tokens
+      - "127.0.0.1:${MCP_HUB_PORT:-3847}:3847"
+    environment:
+      # Team agents sign in to Claude with one of these (macOS keeps `claude login` in the
+      # Keychain, which a container can't read). Make a token with `claude setup-token`
+      # and put it in .env as CLAUDE_CODE_OAUTH_TOKEN=..., or use an API key.
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    volumes:
+      - ${MCP_HUB_DATA:-.}:/data
+      # The container's own home: editor configs written by sync land here, not on your Mac.
+      - hub-home:/home/node
+      # To sync the editors on this machine from the container instead, swap the line above
+      # for the one below. Servers whose commands are host paths won't start inside Linux.
+      # - ${HOME}:/home/node
+
+volumes:
+  hub-home:

@@ -6,6 +6,8 @@ import { AGENTS_PATH } from "../src/agents/store.js";
 import { CHAT_PATH, forgetChat, readChat } from "../src/agents/chat.js";
 import { isRunning } from "../src/agents/runner.js";
 import { config, server, remove } from "./helpers.js";
+import { existsSync, readdirSync } from "fs";
+import { dirname } from "path";
 
 const sdk = vi.hoisted(() => ({ script: (async function* (_a: any): AsyncGenerator<any> {}) as (a: any) => AsyncGenerator<any> }));
 vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
@@ -57,6 +59,72 @@ describe("agents API", () => {
     expect((await api("PUT", "/api/agents/ana")).status).toBe(200);
     expect((await api("DELETE", "/api/agents/ana")).status).toBe(204);
     expect((await api("DELETE", "/api/agents/ana")).status).toBe(404);
+  });
+});
+
+describe("forget and new chat", () => {
+  it("forgets one agent: its messages and your messages for it alone go, the rest stays", async () => {
+    await api("POST", "/api/agents", { name: "Ana" });
+    await api("POST", "/api/agents", { name: "Bo" });
+    await api("PUT", "/api/agents/ana", { sessionId: "s-1" });
+    await api("POST", "/api/chat", { text: "@ana one" });
+    await api("POST", "/api/chat", { text: "@ana and @bo both" });
+    await api("POST", "/api/chat", { text: "no mention" });
+    await vi.waitFor(async () => {
+      expect((await readChat()).some((m) => m.from === "bo")).toBe(true);
+      expect(isRunning("ana") || isRunning("bo")).toBe(false);
+    });
+    const r = await api("POST", "/api/agents/ana/forget");
+    expect(r.json.removed).toBeGreaterThan(0);
+    const left = await readChat();
+    expect(left.some((m) => m.from === "ana")).toBe(false);
+    expect(left.map((m) => m.text)).toEqual(expect.arrayContaining(["@ana and @bo both", "no mention"]));
+    expect(left.some((m) => m.text === "@ana one")).toBe(false);
+    expect(left.some((m) => m.from === "bo")).toBe(true);
+    forgetChat();
+    expect((await readChat()).some((m) => m.from === "ana")).toBe(false); // gone from disk too
+    expect((await api("GET", "/api/agents")).json.find((a: any) => a.id === "ana").sessionId).toBeUndefined();
+    expect((await api("POST", "/api/agents/ghost/forget")).status).toBe(404);
+  });
+
+  it("stops a working agent before forgetting it, so its session isn't saved back", async () => {
+    await api("POST", "/api/agents", { name: "Ana" });
+    sdk.script = async function* (args) {
+      yield { type: "system", subtype: "init", session_id: "s-late" };
+      await new Promise<void>((r) => args.options.abortController.signal.addEventListener("abort", () => r()));
+      throw new Error("aborted");
+    };
+    await api("POST", "/api/chat", { text: "@ana long" });
+    await vi.waitFor(() => expect(isRunning("ana")).toBe(true));
+    await api("POST", "/api/agents/ana/forget");
+    expect(isRunning("ana")).toBe(false);
+    expect((await api("GET", "/api/agents")).json[0].sessionId).toBeUndefined();
+    expect((await readChat()).some((m) => m.from === "ana")).toBe(false);
+  });
+
+  it("new chat empties #team, keeps the old one on disk, wipes memories and tells the stream", async () => {
+    await api("POST", "/api/agents", { name: "Ana" });
+    await api("PUT", "/api/agents/ana", { sessionId: "s-1" });
+    await api("POST", "/api/chat", { text: "before" });
+    const ctrl = new AbortController();
+    const res = await fetch(base + "/api/chat/stream", { signal: ctrl.signal });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    expect((await api("POST", "/api/chat/new")).json).toEqual({ ok: true });
+    let text = "";
+    while (!text.includes("event: reset")) text += decoder.decode((await reader.read()).value);
+    ctrl.abort();
+    expect(await readChat()).toEqual([]);
+    expect(existsSync(CHAT_PATH)).toBe(false);
+    expect(readdirSync(dirname(CHAT_PATH)).some((f) => /^team-.*\.jsonl$/.test(f))).toBe(true);
+    expect((await api("GET", "/api/agents")).json[0].sessionId).toBeUndefined();
+    await api("POST", "/api/chat", { text: "after" });
+    forgetChat();
+    expect((await readChat()).map((m) => m.text)).toEqual(["after"]);
+    // a second new chat with nothing on disk is fine
+    remove(CHAT_PATH);
+    forgetChat();
+    expect((await api("POST", "/api/chat/new")).status).toBe(200);
   });
 });
 

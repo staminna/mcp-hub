@@ -9,7 +9,7 @@ import { type Agent, createAgent, getAgent, loadAgents, updateAgent } from "./st
 /** Guards so nothing runs away: turns per task and how deep delegation may go. */
 export const LIMITS = { maxTurns: 30, maxDepth: 3 };
 
-interface Running { taskId: string; abort: AbortController }
+interface Running { taskId: string; abort: AbortController; done: Promise<void> }
 const running = new Map<string, Running>();
 
 const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
@@ -82,7 +82,8 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
 
   const task = await post({ kind: "task", from: agent.id, by, text: prompt, status: "running" });
   const abort = new AbortController();
-  running.set(agent.id, { taskId: task.id, abort });
+  let finished!: () => void;
+  running.set(agent.id, { taskId: task.id, abort, done: new Promise<void>((r) => (finished = r)) });
   let answer = "";
   let sessionId: string | undefined;
 
@@ -150,6 +151,7 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
     if (sessionId && sessionId !== agent.sessionId) {
       await updateAgent(agent.id, { sessionId }).catch(() => undefined);
     }
+    finished();
   }
   return answer || "(no answer)";
 }
@@ -169,6 +171,16 @@ export function stopAgent(agentId: string): boolean {
   const r = running.get(agentId);
   if (r) r.abort.abort();
   return Boolean(r);
+}
+
+/**
+ * Stop one agent's task, or every task, and wait until each has wrapped up (it saves its
+ * session on the way out, so memory can only be reset after this). Gives up after `ms`.
+ */
+export async function stopAndWait(agentId?: string, ms = 5000): Promise<void> {
+  const targets = [...running.entries()].filter(([id]) => agentId === undefined || id === agentId).map(([, r]) => r);
+  for (const r of targets) r.abort.abort();
+  await Promise.race([Promise.all(targets.map((r) => r.done)), new Promise((r) => setTimeout(r, ms))]);
 }
 
 export const isRunning = (agentId: string) => running.has(agentId);

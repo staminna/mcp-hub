@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { act, screen, within } from "@testing-library/react";
-import { Team } from "./Team.tsx";
+import { Team, dayLabel, mentionAt } from "./Team.tsx";
 import { installFakeApi } from "../test/fakeApi.ts";
 import { renderWithToasts } from "../test/render.tsx";
 import type { Agent, ChatMessage } from "../api.ts";
@@ -9,7 +9,10 @@ import type { Agent, ChatMessage } from "../api.ts";
 class FakeStream {
   static last: FakeStream | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
+  listeners: Record<string, () => void> = {};
   closed = false;
+  addEventListener(type: string, fn: () => void) { this.listeners[type] = fn; }
+  reset() { act(() => this.listeners.reset?.()); }
   constructor(public url: string) { FakeStream.last = this; }
   close() { this.closed = true; }
   emit(m: ChatMessage) { act(() => this.onmessage?.({ data: JSON.stringify(m) })); }
@@ -174,8 +177,9 @@ describe("Team", () => {
     await user.click(within(ana()).getByText("Ask again"));
     expect(await screen.findByText("Will ask again for every tool")).toBeTruthy();
     await user.click(within(ana()).getByText("Forget conversation"));
+    await user.click(screen.getByText("Delete its messages and memory"));
     expect(await screen.findByText("Conversation forgotten")).toBeTruthy();
-    expect(within(ana()).queryByText("Forget conversation")).toBeNull();
+    expect(st.calls.some((c) => c.method === "POST" && c.path === "/api/agents/ana/forget")).toBe(true);
 
     st.fail["DELETE /api/agents/ana"] = { status: 500, body: "nope" };
     await user.click(within(ana()).getByLabelText("Remove @ana"));
@@ -187,6 +191,78 @@ describe("Team", () => {
     expect(await screen.findByText("Removed")).toBeTruthy();
     expect(await screen.findByText("No agents yet. Create one to start.")).toBeTruthy();
     expect(screen.getByText("0 agents and you")).toBeTruthy();
+  });
+
+  it("forgetting deletes the agent's messages, and the stream's reset reloads the thread", async () => {
+    const st = installFakeApi({
+      agents: [agent({ id: "ana" }), agent({ id: "bo" })],
+      chat: [msg({ id: "1", text: "@ana hi" }), msg({ id: "2", from: "ana", text: "hello from ana" }), msg({ id: "3", text: "@bo stays" })],
+    });
+    const { user } = renderWithToasts(<Team />);
+    await screen.findByText("hello from ana");
+    await user.click(within(agentCard("ana")).getByText("Forget conversation"));
+    await user.click(screen.getByText("Delete its messages and memory"));
+    await screen.findByText("Conversation forgotten");
+    expect(st.chat.map((m) => m.id)).toEqual(["3"]);
+    FakeStream.last!.reset();
+    await vi.waitFor(() => expect(screen.queryByText("hello from ana")).toBeNull());
+    expect(screen.getByText("@bo stays")).toBeTruthy();
+  });
+
+  it("starts a new chat after you confirm", async () => {
+    const st = installFakeApi({ agents: [agent({ id: "ana", sessionId: "s" })], chat: [msg({ id: "1", text: "old talk" })] });
+    const { user } = renderWithToasts(<Team />);
+    await screen.findByText("old talk");
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.click(screen.getByText("Clear #team and memories"));
+    expect(await screen.findByText("Agents start without memory of the old one.")).toBeTruthy();
+    expect(st.chat).toEqual([]);
+    expect(st.agents[0].sessionId).toBeUndefined();
+    st.fail["POST /api/chat/new"] = { status: 500, body: "nope" };
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.click(screen.getByText("Clear #team and memories"));
+    expect(await screen.findByText("Couldn't start a new chat")).toBeTruthy();
+  });
+
+  it("autocompletes @mentions with the keyboard and the mouse", async () => {
+    const st = installFakeApi({ agents: [agent({ id: "ana" }), agent({ id: "andre" }), agent({ id: "bo" })] });
+    const { user } = renderWithToasts(<Team />);
+    const box = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    await user.type(box, "hi @an");
+    const list = screen.getByRole("listbox", { name: "Agents" });
+    expect(within(list).getAllByRole("option").map((o) => o.textContent)).toEqual(["@ana Ana", "@andre Andre"]);
+    await user.keyboard("{ArrowDown}{Tab}");
+    expect(box.value).toBe("hi @andre ");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.type(box, "and @b");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.type(box, "o @");
+    await user.keyboard("{ArrowUp}{Enter}");
+    expect(box.value).toBe("hi @andre and @bo @bo ");
+    await user.type(box, "@a");
+    await user.pointer({ keys: "[MouseLeft]", target: within(screen.getByRole("listbox")).getByText("@ana") });
+    expect(box.value).toBe("hi @andre and @bo @bo @ana ");
+    await user.keyboard("{Enter}");
+    await vi.waitFor(() => expect(st.chat.at(-1)?.text).toBe("hi @andre and @bo @bo @ana "));
+  });
+
+  it("puts a date line at the start of each day", async () => {
+    installFakeApi({ chat: [msg({ id: "1", text: "first", at: "2026-11-28T10:00:00.000Z" }), msg({ id: "2", text: "second", at: "2026-11-28T11:00:00.000Z" }), msg({ id: "3", text: "third", at: "2026-11-30T09:00:00.000Z" })] });
+    renderWithToasts(<Team />);
+    await screen.findByText("third");
+    expect(screen.getAllByRole("separator")).toHaveLength(2);
+  });
+
+  it("names days as Today, Yesterday or the date, and finds the mention being typed", () => {
+    const now = new Date(2026, 10, 30, 15);
+    expect(dayLabel(new Date(2026, 10, 30, 9).toISOString(), now)).toBe("Today");
+    expect(dayLabel(new Date(2026, 10, 29, 23).toISOString(), now)).toBe("Yesterday");
+    expect(dayLabel(new Date(2026, 10, 2, 9).toISOString(), now)).toMatch(/2026/);
+    expect(mentionAt("hi @an", 6)).toBe("an");
+    expect(mentionAt("@", 1)).toBe("");
+    expect(mentionAt("mail@an", 7)).toBeNull();
+    expect(mentionAt("@ana done", 9)).toBeNull();
   });
 
   it("says 1 agent", async () => {

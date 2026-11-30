@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { api, type Agent, type ChatMessage, type McpServer } from "../api.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
@@ -16,6 +16,24 @@ const STATUS_TEXT: Record<NonNullable<ChatMessage["status"]>, { text: string; cl
 
 const who = (from: string) => (from === "you" ? "You" : `@${from}`);
 const time = (at: string) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const fullDate = (at: string) => new Date(at).toLocaleString([], { dateStyle: "full", timeStyle: "short" });
+const dayKey = (at: string) => new Date(at).toDateString();
+
+/** "Today", "Yesterday", or the date, for the line that starts each day in the thread. */
+export function dayLabel(at: string, now = new Date()): string {
+  const d = new Date(at);
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (d.toDateString() === now.toDateString()) return "Today";
+  if (d.toDateString() === yesterday.toDateString()) return "Yesterday";
+  return d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+
+/** The agent whose @id is being typed just before the caret, e.g. "@an" → "an". Null when not in a mention. */
+export function mentionAt(text: string, caret: number): string | null {
+  const m = text.slice(0, caret).match(/(?:^|\s)@([a-z0-9-]*)$/i);
+  return m ? m[1].toLowerCase() : null;
+}
 
 /** Messages from the server, kept up to date by the live stream (new ones appended, changed ones replaced). */
 function useChat() {
@@ -23,9 +41,12 @@ function useChat() {
   const [messages, setMessages] = useState<ChatMessage[] | null>(null);
   useEffect(() => {
     let live = true;
-    api.chat().then((m) => live && setMessages(m), (err) => toast.error("Couldn't load the chat", (err as Error).message));
+    const load = () => api.chat().then((m) => live && setMessages(m), (err) => toast.error("Couldn't load the chat", (err as Error).message));
+    void load();
     if (typeof EventSource === "undefined") return () => { live = false; };
     const stream = new EventSource("/api/chat/stream");
+    // Messages were removed (New chat, Forget conversation): read the channel again
+    stream.addEventListener("reset", () => void load());
     stream.onmessage = (e) => {
       const m = JSON.parse(e.data) as ChatMessage;
       setMessages((list) => {
@@ -62,7 +83,7 @@ function Message({ m }: { m: ChatMessage }) {
     <li className={`msg msg-${m.kind}${m.from === "you" ? " msg-you" : ""}`}>
       <div className="msg-head">
         <span className="msg-who">{who(m.from)}</span>
-        <span className="muted">{time(m.at)}</span>
+        <time className="muted" dateTime={m.at} title={fullDate(m.at)}>{time(m.at)}</time>
         {m.status && <Status status={m.status} />}
       </div>
       {m.kind === "task" && (
@@ -102,13 +123,44 @@ function Composer({ agents }: { agents: Agent[] }) {
   const toast = useToast();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [caret, setCaret] = useState(0);
+  const [pick, setPick] = useState(0);
+  const [closed, setClosed] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  // After a completion, put the caret right after the inserted "@id " once React has rendered it
+  const [moveTo, setMoveTo] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (moveTo === null || !box.current) return;
+    box.current.focus();
+    box.current.setSelectionRange(moveTo, moveTo);
+    setMoveTo(null);
+  }, [moveTo]);
+
+  const typing = closed ? null : mentionAt(text, caret);
+  const suggestions = typing === null ? [] : agents.filter((a) => a.id.startsWith(typing) || a.name.toLowerCase().startsWith(typing));
+  const active = Math.min(pick, Math.max(suggestions.length - 1, 0));
+
+  const edit = (value: string, at: number) => {
+    setText(value);
+    setCaret(at);
+    setPick(0);
+    setClosed(false);
+  };
+  /** Replace the "@an" being typed with "@ana ". */
+  const complete = (a: Agent) => {
+    const start = caret - (typing?.length ?? 0) - 1;
+    const value = `${text.slice(0, start)}@${a.id} ${text.slice(caret)}`;
+    const at = start + a.id.length + 2;
+    edit(value, at);
+    setMoveTo(at);
+  };
   const send = async (e?: FormEvent) => {
     e?.preventDefault();
     if (!text.trim()) return;
     setBusy(true);
     try {
       const { started } = await api.say(text);
-      setText("");
+      edit("", 0);
       if (started.length === 0 && agents.length > 0) toast.success("Sent", "Mention an agent with @ to give it a task.");
     } catch (err) {
       toast.error("Couldn't send", (err as Error).message);
@@ -117,6 +169,24 @@ function Composer({ agents }: { agents: Agent[] }) {
     }
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (suggestions.length > 0) {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        setPick((active + step + suggestions.length) % suggestions.length);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        complete(suggestions[active]);
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setClosed(true);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void send();
@@ -124,12 +194,31 @@ function Composer({ agents }: { agents: Agent[] }) {
   };
   return (
     <form className="composer" onSubmit={send}>
-      <textarea value={text} onChange={(e) => setText(e.target.value)} onKeyDown={onKey} rows={2} aria-label="Message"
-        placeholder={agents.length ? `Message #team — @${agents[0].id} to give it a task` : "Message #team"} />
+      <div className="composer-box">
+        {suggestions.length > 0 && (
+          <ul className="suggest" role="listbox" aria-label="Agents">
+            {suggestions.map((a, i) => (
+              <li key={a.id} role="option" aria-selected={i === active} className={i === active ? "active" : undefined}
+                onMouseDown={(e) => { e.preventDefault(); complete(a); }}>
+                <span className="mono">@{a.id}</span> <span className="muted">{a.name}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <textarea ref={box} value={text} rows={2} aria-label="Message" aria-autocomplete="list"
+          onChange={(e) => edit(e.target.value, e.target.selectionStart ?? e.target.value.length)}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onKeyDown={onKey}
+          placeholder={agents.length ? `Message #team — type @ to pick an agent, e.g. @${agents[0].id}` : "Message #team"} />
+      </div>
       <div className="row composer-foot">
         <span className="muted">Mention:</span>
         {agents.map((a) => (
-          <button key={a.id} type="button" className="chip" onClick={() => setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}@${a.id} `)}>@{a.id}</button>
+          <button key={a.id} type="button" className="chip" onClick={() => {
+            const value = `${text}${text && !text.endsWith(" ") ? " " : ""}@${a.id} `;
+            edit(value, value.length);
+            setClosed(true);
+          }}>@{a.id}</button>
         ))}
         <span className="spacer" />
         <button className="btn btn-primary btn-sm" disabled={busy || !text.trim()}>{busy && <Spinner />} Send</button>
@@ -224,9 +313,8 @@ function AgentCard({ a, onChanged }: { a: Agent; onChanged: () => void }) {
         {a.allowedTools.length > 0 && (
           <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.updateAgent(a.id, { allowedTools: [] }), "Will ask again for every tool")}>Ask again</button>
         )}
-        {a.sessionId && (
-          <button className="btn btn-ghost btn-sm" onClick={() => run(() => api.updateAgent(a.id, { resetMemory: true }), "Conversation forgotten")}>Forget conversation</button>
-        )}
+        <ConfirmButton className="btn btn-ghost btn-sm" confirmLabel="Delete its messages and memory" label={`Forget the conversation with @${a.id}`}
+          onConfirm={() => run(() => api.forgetAgent(a.id), "Conversation forgotten")}>Forget conversation</ConfirmButton>
         <ConfirmButton className="btn btn-danger btn-sm" confirmLabel={`Remove @${a.id}`} label={`Remove @${a.id}`}
           onConfirm={() => run(() => api.deleteAgent(a.id), "Removed")}>Remove</ConfirmButton>
       </div>
@@ -234,10 +322,27 @@ function AgentCard({ a, onChanged }: { a: Agent; onChanged: () => void }) {
   );
 }
 
+/** Messages with a line at the start of each day, so the thread shows dates and not only times. */
+function Thread({ messages }: { messages: ChatMessage[] }) {
+  return (
+    <>
+      {messages.map((m, i) => (
+        <Fragment key={m.id}>
+          {(i === 0 || dayKey(messages[i - 1].at) !== dayKey(m.at)) && (
+            <li className="day" role="separator"><time dateTime={m.at}>{dayLabel(m.at)}</time></li>
+          )}
+          <Message m={m} />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
 export function Team() {
   const agents = useApi(api.agents, "Couldn't load agents");
   const servers = useApi(api.servers, "Couldn't load servers");
   const messages = useChat();
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const end = useRef<HTMLLIElement>(null);
   const count = messages?.length ?? 0;
@@ -265,9 +370,22 @@ export function Team() {
           </ul>
         </aside>
         <section className="channel" aria-label="#team">
-          <div className="channel-head"><b>#team</b><span className="muted">{agents.data.length} {agents.data.length === 1 ? "agent" : "agents"} and you</span></div>
+          <div className="channel-head">
+            <b>#team</b><span className="muted">{agents.data.length} {agents.data.length === 1 ? "agent" : "agents"} and you</span>
+            <span className="spacer" />
+            <ConfirmButton className="btn btn-ghost btn-sm" confirmLabel="Clear #team and memories" label="New chat"
+              onConfirm={async () => {
+                try {
+                  await api.newChat();
+                  toast.success("New chat", "Agents start without memory of the old one.");
+                  agents.reload();
+                } catch (err) {
+                  toast.error("Couldn't start a new chat", (err as Error).message);
+                }
+              }}>New chat</ConfirmButton>
+          </div>
           <ul className="messages">
-            {messages.map((m) => <Message key={m.id} m={m} />)}
+            <Thread messages={messages} />
             {messages.length === 0 && <li className="muted msg">Nothing here yet.</li>}
             <li ref={end} aria-hidden="true" />
           </ul>

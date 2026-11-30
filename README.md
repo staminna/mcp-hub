@@ -16,19 +16,40 @@ npm run dev -- <command>               # or: npm run build && node dist/index.js
 Already have servers in an editor? `npm run dev -- import --from claude-code` pulls them in
 and moves any tokens it finds into `.env`.
 
+### Or run it in Docker
+
+```bash
+docker compose up -d --build   # http://localhost:3847, this machine only
+```
+
+`docker-compose.yml` builds the `mcp-hub:1.1.0` image and keeps your data on the host:
+`mcp-hub.json`, `.env`, `agents.json`, `chat/` and `workspaces/` stay in this folder (or
+the one in `MCP_HUB_DATA`), so the container and `npm run dev` share them. The image holds
+none of them (`.dockerignore`). The port is published on `127.0.0.1` only; change it with
+`MCP_HUB_PORT`.
+
+- **Team agents in Docker** can't read `claude login` (macOS keeps it in the Keychain). Run
+  `claude setup-token` and put the token in `.env` as `CLAUDE_CODE_OAUTH_TOKEN=…`, or set
+  `ANTHROPIC_API_KEY`.
+- **Syncing editors from Docker**: by default sync writes into the container's own home,
+  not your Mac's editors. To write the real ones, swap the `hub-home` volume for the
+  `${HOME}` line in `docker-compose.yml`. Servers whose commands are Mac paths (or need
+  `uvx`) won't start inside the Linux container, so health checks and agents can't use
+  them; for everyday syncing, running it without Docker is simpler.
+
 Don't use every editor? Turn off the ones you don't use (`targets disable windsurf`, or the
 switch on the **Editors** page) and sync leaves their files alone.
 
 ## Tests
 
 ```bash
-npm test                # 501 tests (backend + dashboard)
+npm test                # 511 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 100% | 99.8% | 100% | 100% |
+| 99.9% | 99.4% | 100% | 99.9% |
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
@@ -66,7 +87,9 @@ npm run dev -- serve       # http://localhost:3847
 
 For working on the dashboard itself, run `npm run dev -- serve` in one terminal and
 `npm run dev:web` in another, then open http://localhost:5173 (hot reload; `/api` is
-proxied to the hub). It's a Vite + React + TypeScript app in `web/` that shares
+proxied to the hub). The dashboard is light (off-white) by default; **Night vision** at the
+bottom of the sidebar switches to the dark palette. Until you pick, it follows the system
+setting, and your pick is remembered in the browser. It's a Vite + React + TypeScript app in `web/` that shares
 `src/types.ts` with the backend; `npm run typecheck:web` checks it.
 
 ### Reading the Servers matrix
@@ -124,7 +147,7 @@ leave the hub.
 ### Pages
 
 Screenshots use demo data from `mcp-hub.example.json` (with a few editors switched off and
-sample editor configs, so every kind of dot shows). Find servers and Find skills show
+sample editor configs, so every kind of dot shows), in the Night vision palette. Find servers and Find skills show
 public data from npm and GitHub.
 
 **Add server** has a paste box: paste an editor's JSON (a whole `mcpServers` block, or a
@@ -149,18 +172,24 @@ the hub servers you tick for it.
 - **New agent**: a name (you reach it as `@name`), what it does, a folder (empty gives it
   `workspaces/<name>` in the hub folder), the servers it may use, and whether it may hand
   tasks to other agents.
-- **Give it a task** by mentioning it: `@researcher compare these two libraries`. Its
+- **Give it a task** by mentioning it: `@researcher compare these two libraries`. Type `@`
+  and a list of agents opens (arrows to move, Enter or Tab to pick, Esc to close). Its
   words, its task card (Working / Done / Failed / Stopped, with a Stop button) and its
-  questions arrive live.
+  questions arrive live. Each day in the thread starts with a date line (Today, Yesterday,
+  or the date); hover a time for the full date.
 - **You approve what it does.** Every tool call except reading files waits for **Allow**,
   **Deny** or **Always allow for @agent** (remembered per agent; **Ask again** clears it).
 - **Agents delegate.** An agent with delegation on gets `list_agents` and `delegate_task`:
   it hands work to the best agent and gets the answer back, at most 3 levels deep. Any
   agent can propose a new one with `create_agent`, which always waits for your Allow.
-- Each agent remembers the channel between tasks (**Forget conversation** starts over).
-  One task per agent at a time; a task stops after 30 turns.
-- Stored in the hub folder, gitignored: `agents.json`, `chat/team.jsonl` (the latest
-  1000 messages) and `workspaces/`. After a restart, nothing is running or waiting.
+- Each agent remembers the channel between tasks. **Forget conversation** (on its card)
+  stops it, wipes its memory and deletes its part of #team: everything it posted and your
+  messages that mention only it.
+- **New chat** (top of #team) stops every task, empties the channel and wipes every
+  agent's memory. The old channel is kept on disk as `chat/team-<time>.jsonl`.
+- One task per agent at a time; a task stops after 30 turns.
+- Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages,
+  plus old channels) and `workspaces/`. After a restart, nothing is running or waiting.
 
 ### X-ray
 

@@ -1,4 +1,4 @@
-import { readFile, writeFile, mkdir } from "fs/promises";
+import { readFile, writeFile, mkdir, rename } from "fs/promises";
 import { existsSync } from "fs";
 import { dirname, join } from "path";
 import { randomUUID } from "crypto";
@@ -28,7 +28,7 @@ export interface ChatMessage {
 export const CHAT_PATH = join(HUB_HOME, "chat", "team.jsonl");
 const KEEP = 1000;
 
-/** Every new or changed message, for the live stream. */
+/** Every new or changed message ("message"), and "reset" when messages were removed, for the live stream. */
 export const chatEvents = new EventEmitter();
 chatEvents.setMaxListeners(0);
 
@@ -88,6 +88,31 @@ export async function update(id: string, patch: Partial<ChatMessage>): Promise<C
   await persist();
   chatEvents.emit("message", { ...msg });
   return msg;
+}
+
+/** Remove every message that matches, for good. Live views reload. Returns how many went. */
+export async function removeMessages(match: (m: ChatMessage) => boolean): Promise<number> {
+  const list = await load();
+  const keep = list.filter((m) => !match(m));
+  const removed = list.length - keep.length;
+  if (removed > 0) {
+    messages = keep;
+    await persist();
+    chatEvents.emit("reset");
+  }
+  return removed;
+}
+
+/** Start an empty #team. The old one stays on disk as chat/team-<time>.jsonl, never shown again. */
+export async function newChat(): Promise<void> {
+  await load();
+  await writing;
+  if (existsSync(CHAT_PATH)) {
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    await rename(CHAT_PATH, join(dirname(CHAT_PATH), `team-${stamp}.jsonl`));
+  }
+  messages = [];
+  chatEvents.emit("reset");
 }
 
 /** Tests only: forget the cached messages so the next read loads the file again. */

@@ -226,6 +226,20 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       st.agents.push(a);
       return json(a, 201);
     }
+    if ((m = path.match(/^\/api\/agents\/([^/]+)\/forget$/)) && method === "POST") {
+      const id = decodeURIComponent(m[1]);
+      const a = st.agents.find((x) => x.id === id);
+      if (!a) return json({ error: `No agent @${id}` }, 404);
+      delete a.sessionId;
+      const before = st.chat.length;
+      st.chat = st.chat.filter((x) => x.from !== id && !(x.from === "you" && x.text.includes(`@${id}`)));
+      return json({ removed: before - st.chat.length });
+    }
+    if (key === "POST /api/chat/new") {
+      st.chat = [];
+      for (const a of st.agents) delete a.sessionId;
+      return json({ ok: true });
+    }
     if ((m = path.match(/^\/api\/agents\/([^/]+)$/))) {
       const id = decodeURIComponent(m[1]);
       const i = st.agents.findIndex((a) => a.id === id);

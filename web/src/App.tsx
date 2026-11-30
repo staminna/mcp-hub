@@ -12,10 +12,12 @@ import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
 import { Team } from "./pages/Team.tsx";
 import { Empty } from "./components/ui.tsx";
+import { useTheme } from "./theme.ts";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
-  { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
   { view: "team", label: "Team", hash: "#/team" },
+  null,
+  { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
   { view: "xray", label: "X-ray", hash: "#/xray" },
   { view: "diff", label: "Changes", hash: "#/diff" },
   { view: "targets", label: "Editors", hash: "#/targets" },
@@ -51,6 +53,7 @@ function Page({ route }: { route: Route }) {
 
 export function App() {
   const route = useRoute();
+  const [theme, setTheme] = useTheme();
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -69,6 +72,11 @@ export function App() {
             ) : <hr key={i} />,
           )}
         </nav>
+        <button type="button" className="theme-toggle" aria-pressed={theme === "dark"}
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          <span className="switch" role="presentation" aria-checked={theme === "dark"}><span /></span>
+          Night vision
+        </button>
       </aside>
       <main className="main">
         <Page route={route} />

@@ -26,7 +26,7 @@ export function createCLI(): Command {
   program
     .name("mcp-hub")
     .description("Central MCP Server Manager")
-    .version("1.0.0");
+    .version("1.1.0");
 
   program
     .command("import")
