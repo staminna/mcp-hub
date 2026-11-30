@@ -235,13 +235,18 @@ function AgentForm({ servers, onDone }: { servers: McpServer[]; onDone: (created
   const [cwd, setCwd] = useState("");
   const [picked, setPicked] = useState<string[]>([]);
   const [canDelegate, setCanDelegate] = useState(false);
+  const [ownBranch, setOwnBranch] = useState(true);
+  const [taskUsd, setTaskUsd] = useState("");
+  const [dayUsd, setDayUsd] = useState("");
+  const limits = useApi(api.limits, "Couldn't load the limits");
   const [busy, setBusy] = useState(false);
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
   const save = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      const a = await api.createAgent({ name, instructions, cwd, servers: picked, canDelegate });
+      const budget = { ...(Number(taskUsd) > 0 ? { taskUsd: Number(taskUsd) } : {}), ...(Number(dayUsd) > 0 ? { dayUsd: Number(dayUsd) } : {}) };
+      const a = await api.createAgent({ name, instructions, cwd, servers: picked, canDelegate, ownBranch, ...(Object.keys(budget).length ? { budget } : {}) });
       toast.success("Agent created", `Mention @${a.id} in #team.`);
       onDone(true);
     } catch (err) {
@@ -276,11 +281,54 @@ function AgentForm({ servers, onDone }: { servers: McpServer[]; onDone: (created
       <label className="check"><input type="checkbox" checked={canDelegate} onChange={(e) => setCanDelegate(e.target.checked)} />
         <span>May hand tasks to other agents</span>
       </label>
+      <label className="check"><input type="checkbox" checked={ownBranch} onChange={(e) => setOwnBranch(e.target.checked)} />
+        <span>Work on its own branch</span>
+      </label>
+      <small className="muted">In a git repo it gets its own worktree on <span className="mono">meshora/&lt;name&gt;</span>, so it never edits your checkout or another agent's files.</small>
+      <div className="row agent-caps">
+        <label className="field"><span>Cap per task ($)</span>
+          <input type="number" min="0" step="0.5" value={taskUsd} onChange={(e) => setTaskUsd(e.target.value)} placeholder={limits.data ? String(limits.data.taskUsd) : ""} />
+        </label>
+        <label className="field"><span>Cap per day ($)</span>
+          <input type="number" min="0" step="1" value={dayUsd} onChange={(e) => setDayUsd(e.target.value)} placeholder={limits.data ? String(limits.data.dayUsd) : ""} />
+        </label>
+      </div>
       <div className="form-actions">
         <button type="button" className="btn btn-ghost" onClick={() => onDone(false)}>Cancel</button>
         <button className="btn btn-primary" disabled={busy || !name.trim()}>{busy && <Spinner />} Create agent</button>
       </div>
     </form>
+  );
+}
+
+/** "$0.40 of $10.00 today · $2.00 a task", with an inline editor for its own caps. */
+function Caps({ a, onSave }: { a: Agent; onSave: (budget: Agent["budget"] | null) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [task, setTask] = useState(String(a.budget?.taskUsd ?? ""));
+  const [day, setDay] = useState(String(a.budget?.dayUsd ?? ""));
+  if (!a.caps) return null;
+  const spent = a.spentToday ?? 0;
+  const over = spent >= a.caps.dayUsd;
+  if (editing) {
+    const save = () => {
+      const b = { ...(Number(task) > 0 ? { taskUsd: Number(task) } : {}), ...(Number(day) > 0 ? { dayUsd: Number(day) } : {}) };
+      onSave(Object.keys(b).length ? b : null);
+      setEditing(false);
+    };
+    return (
+      <div className="row agent-caps">
+        <label className="field"><span>Per task ($)</span><input type="number" min="0" step="0.5" value={task} onChange={(e) => setTask(e.target.value)} placeholder={String(a.caps.taskUsd)} /></label>
+        <label className="field"><span>Per day ($)</span><input type="number" min="0" step="1" value={day} onChange={(e) => setDay(e.target.value)} placeholder={String(a.caps.dayUsd)} /></label>
+        <button className="btn btn-primary btn-sm" onClick={save}>Save</button>
+        <button className="btn btn-ghost btn-sm" onClick={() => setEditing(false)}>Cancel</button>
+      </div>
+    );
+  }
+  return (
+    <div className={`agent-role ${over ? "error-text" : "muted"}`}>
+      ${spent.toFixed(2)} of ${a.caps.dayUsd.toFixed(2)} today · ${a.caps.taskUsd.toFixed(2)} a task{over && " · daily cap reached"}{" "}
+      <button className="link-btn" onClick={() => setEditing(true)}>Change caps</button>
+    </div>
   );
 }
 
@@ -306,7 +354,9 @@ function AgentCard({ a, onChanged }: { a: Agent; onChanged: () => void }) {
       <div className="row">
         {a.servers.map((s) => <Tag key={s}>{s}</Tag>)}
         {a.canDelegate && <Tag>delegates</Tag>}
+        {a.ownBranch !== false && <span title="Works in its own git worktree"><Tag>meshora/{a.id}</Tag></span>}
       </div>
+      <Caps a={a} onSave={(budget) => run(() => api.updateAgent(a.id, { budget }), "Caps saved")} />
       {a.allowedTools.length > 0 && (
         <div className="muted agent-role">Always allowed: <span className="mono">{a.allowedTools.join(", ")}</span></div>
       )}

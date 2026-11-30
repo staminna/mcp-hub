@@ -15,6 +15,7 @@ mcp-hub.json
 /agents.json
 /chat/
 /workspaces/
+/worktrees/
 
 # Stray state files written by other tools
 registered_agents.json

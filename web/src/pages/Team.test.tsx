@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { Team, dayLabel, mentionAt } from "./Team.tsx";
 import { installFakeApi } from "../test/fakeApi.ts";
 import { renderWithToasts } from "../test/render.tsx";
@@ -56,7 +56,7 @@ describe("Team", () => {
     await user.click(screen.getByText("Create agent"));
     expect(await screen.findByText("Agent created")).toBeTruthy();
     expect(st.calls.find((c) => c.path === "/api/agents" && c.method === "POST")!.body)
-      .toEqual({ name: "Ana", instructions: "Finds things", cwd: "/work", servers: ["fetch"], canDelegate: true });
+      .toEqual({ name: "Ana", instructions: "Finds things", cwd: "/work", servers: ["fetch"], canDelegate: true, ownBranch: true });
     const ana = agentCard("ana");
     expect(within(ana).getByText("fetch")).toBeTruthy();
     expect(within(ana).getByText("delegates")).toBeTruthy();
@@ -263,6 +263,48 @@ describe("Team", () => {
     expect(mentionAt("@", 1)).toBe("");
     expect(mentionAt("mail@an", 7)).toBeNull();
     expect(mentionAt("@ana done", 9)).toBeNull();
+  });
+
+  it("creates an agent without its own branch and with its own caps", async () => {
+    const st = installFakeApi();
+    const { user } = renderWithToasts(<Team />);
+    await user.click(await screen.findByText("New agent"));
+    expect(await screen.findByPlaceholderText("2")).toBeTruthy(); // default caps from the server
+    await user.type(screen.getByPlaceholderText("Researcher"), "Ops");
+    await user.click(screen.getByRole("checkbox", { name: "Work on its own branch" }));
+    await user.type(screen.getByLabelText("Cap per task ($)"), "0.5");
+    await user.type(screen.getByLabelText("Cap per day ($)"), "4");
+    await user.click(screen.getByText("Create agent"));
+    await screen.findByText("Agent created");
+    expect(st.calls.find((c) => c.path === "/api/agents" && c.method === "POST")!.body)
+      .toMatchObject({ name: "Ops", ownBranch: false, budget: { taskUsd: 0.5, dayUsd: 4 } });
+  });
+
+  it("shows today's spend against the caps, and changes or clears them", async () => {
+    const st = installFakeApi({ agents: [
+      agent({ id: "ana", caps: { taskUsd: 2, dayUsd: 10 }, spentToday: 0.4 }),
+      agent({ id: "bo", ownBranch: false, budget: { dayUsd: 1 }, caps: { taskUsd: 2, dayUsd: 1 }, spentToday: 1.2 }),
+    ] });
+    const { user } = renderWithToasts(<Team />);
+    expect(await screen.findByText(/\$0\.40 of \$10\.00 today · \$2\.00 a task/)).toBeTruthy();
+    expect(within(agentCard("ana")).getByText("meshora/ana")).toBeTruthy();
+    expect(within(agentCard("bo")).queryByText("meshora/bo")).toBeNull();
+    expect(within(agentCard("bo")).getByText(/daily cap reached/)).toBeTruthy();
+
+    await user.click(within(agentCard("bo")).getByText("Change caps"));
+    await user.click(within(agentCard("bo")).getByText("Cancel"));
+    await user.click(within(agentCard("bo")).getByText("Change caps"));
+    const day = within(agentCard("bo")).getByLabelText("Per day ($)");
+    await user.clear(day);
+    await user.type(day, "5");
+    await user.type(within(agentCard("bo")).getByLabelText("Per task ($)"), "1");
+    await user.click(within(agentCard("bo")).getByText("Save"));
+    expect(await screen.findByText("Caps saved")).toBeTruthy();
+    expect(st.calls.find((c) => c.path === "/api/agents/bo" && c.method === "PUT")!.body).toEqual({ budget: { taskUsd: 1, dayUsd: 5 } });
+
+    await user.click(within(agentCard("ana")).getByText("Change caps"));
+    await user.click(within(agentCard("ana")).getByText("Save"));
+    await waitFor(() => expect(st.calls.find((c) => c.path === "/api/agents/ana" && c.method === "PUT")!.body).toEqual({ budget: null }));
   });
 
   it("says 1 agent", async () => {

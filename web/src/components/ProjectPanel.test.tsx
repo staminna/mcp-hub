@@ -84,6 +84,18 @@ describe("ProjectPanel", () => {
     expect(container.querySelector(".proj")).toBeNull();
   });
 
+  it("lists each agent's own branch with what it has done", () => {
+    installFakeApi();
+    const withBranches: Project = { ...app, agentBranches: [
+      { agent: "ana", branch: "meshora/ana", changes: 0, ahead: 0 },
+      { agent: "bo", branch: "meshora/bo", changes: 1, ahead: 3 },
+    ] };
+    renderWithToasts(<ProjectPanel projects={[withBranches]} agents={[]} messages={[]} github={{ connected: false }} />);
+    const list = screen.getByLabelText("Agents' branches");
+    expect(within(list).getByText("nothing committed yet")).toBeTruthy();
+    expect(within(list).getByText("3 commits ahead · 1 changed file")).toBeTruthy();
+  });
+
   it("formats tokens, money and times", () => {
     expect([tokens(999), tokens(1234), tokens(45_600), tokens(2_500_000)]).toEqual(["999", "1.2k", "46k", "2.5M"]);
     expect([usd(0), usd(0.004), usd(1.5)]).toEqual(["$0.00", "<$0.01", "$1.50"]);

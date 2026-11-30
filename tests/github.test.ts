@@ -9,6 +9,7 @@ import { AGENTS_PATH } from "../src/agents/store.js";
 import { GitHubError, github, githubToken, repoFromRemote, sys, NOT_CONNECTED } from "../src/github/client.js";
 import { gitInfo, listProjects } from "../src/github/git.js";
 import { tilde } from "../src/fs/paths.js";
+import { WORKTREES_DIR, workplace } from "../src/agents/worktree.js";
 import { home, remove, write } from "./helpers.js";
 
 /** Scripted GitHub: each call is recorded; `answer` decides the response. */
@@ -265,10 +266,29 @@ describe("GitHub API", () => {
     expect((await api("GET", "/api/github/repos/a/b/issues")).status).toBe(502);
   });
 
-  it("lists projects: the hub folder and each agent's folder", async () => {
-    write(AGENTS_PATH, [{ id: "ana", name: "Ana", instructions: "", servers: [], cwd: join(home(), "proj"), allowedTools: [], canDelegate: false }]);
-    const r = await api("GET", "/api/projects");
-    expect(r.json.map((p: any) => [p.path, p.hub, p.agents])).toEqual([[HUB_HOME, true, []], [join(home(), "proj"), false, ["ana"]]]);
+  it("lists projects: the hub folder and each agent's folder, with agents' own branches", async () => {
+    const proj = join(home(), "proj");
+    mkdirSync(proj, { recursive: true });
+    const g = (...args: string[]) => execFileSync("git", args, { cwd: proj, stdio: "pipe" });
+    g("init", "-q", "-b", "main");
+    g("-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "first");
+    const agents = [
+      { id: "ana", name: "Ana", instructions: "", servers: [], cwd: proj, allowedTools: [], canDelegate: false },
+      { id: "bo", name: "Bo", instructions: "", servers: [], cwd: proj, allowedTools: [], canDelegate: false, ownBranch: false },
+      { id: "cy", name: "Cy", instructions: "", servers: [], cwd: join(home(), "gone"), allowedTools: [], canDelegate: false },
+      { id: "di", name: "Di", instructions: "", servers: [], cwd: home(), allowedTools: [], canDelegate: false },
+    ];
+    write(AGENTS_PATH, agents);
+    let r = await api("GET", "/api/projects");
+    expect(r.json.map((p: any) => [p.path, p.hub, p.agents])).toEqual([[HUB_HOME, true, []], [proj, false, ["ana", "bo"]], [join(home(), "gone"), false, ["cy"]], [home(), false, ["di"]]]);
+    expect(r.json[1].agentBranches).toEqual([]); // no worktree made yet
+    // once ana has worked: her branch, a commit ahead, a file not committed
+    const place = await workplace(agents[0] as any);
+    execFileSync("git", ["-c", "user.name=T", "-c", "user.email=t@example.com", "commit", "-q", "--allow-empty", "-m", "work"], { cwd: place.dir });
+    writeFileSync(join(place.dir, "draft.md"), "x");
+    r = await api("GET", "/api/projects");
+    expect(r.json[1].agentBranches).toEqual([{ agent: "ana", branch: "meshora/ana", changes: 1, ahead: 1 }]);
     remove(AGENTS_PATH);
+    remove(WORKTREES_DIR);
   });
 });

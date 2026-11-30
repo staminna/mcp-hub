@@ -89,6 +89,19 @@ export function ProjectPanel({ projects, agents, messages, github }: {
               {g.lastCommit && <><dt>Last commit</dt><dd><span className="mono muted">{g.lastCommit.hash}</span> {g.lastCommit.subject} <span className="muted" title={new Date(g.lastCommit.when).toLocaleString()}>· {ago(g.lastCommit.when)}</span></dd></>}
               {g.repo && <><dt>GitHub</dt><dd><a href={`#/github/${g.repo}`}>{g.repo}</a></dd></>}
             </dl>
+            {(project.agentBranches ?? []).length > 0 && (
+              <ul className="proj-list proj-agent-branches" aria-label="Agents' branches">
+                {project.agentBranches!.map((b) => (
+                  <li key={b.agent} title={`@${b.agent} works in its own worktree on ${b.branch}`}>
+                    <span className="mono">{b.branch}</span>{" "}
+                    <span className="muted">
+                      {b.ahead > 0 ? `${plural(b.ahead, "commit", "commits")} ahead` : "nothing committed yet"}
+                      {b.changes > 0 && ` · ${plural(b.changes, "changed file", "changed files")}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
             {g.branches.length > 1 && (
               <div className="row proj-branches" aria-label="Branches">{g.branches.map((b) => <Tag key={b}>{b === g.branch ? <b>{b}</b> : b}</Tag>)}</div>
             )}

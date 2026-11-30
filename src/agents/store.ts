@@ -18,8 +18,23 @@ export interface Agent {
   canDelegate: boolean;
   /** Claude session it resumes, so it remembers the channel. */
   sessionId?: string;
+  /** The folder that session ran in: Claude only finds a session again from the same folder. */
+  sessionDir?: string;
+  /** The session's running cost as last reported; a resumed session's total includes earlier tasks. */
+  sessionCostUsd?: number;
+  /** In a git repo, work in its own worktree on branch meshora/<id> (default), never in your checkout. */
+  ownBranch?: boolean;
+  /** Spending caps in USD; LIMITS has the defaults. */
+  budget?: Budget;
   /** Tokens and cost of its tasks so far, and how full its memory (context) was after the last one. */
   usage?: Usage;
+}
+
+export interface Budget {
+  /** A task stops when it has cost this much. */
+  taskUsd?: number;
+  /** No new task starts once the agent has spent this much today. */
+  dayUsd?: number;
 }
 
 export interface Usage {
@@ -29,9 +44,26 @@ export interface Usage {
   costUsd: number;
   /** Tokens in the conversation it carries into its next task; 0 after Forget. */
   context: number;
+  /** Today's spend (local date, YYYY-MM-DD), for the daily cap. */
+  day?: string;
+  dayCostUsd?: number;
 }
 
-export type NewAgent = Partial<Omit<Agent, "id" | "sessionId" | "usage">> & { name: string };
+export type NewAgent = Partial<Omit<Agent, "id" | "sessionId" | "sessionDir" | "sessionCostUsd" | "usage">> & { name: string };
+
+/** Today as YYYY-MM-DD in local time. */
+export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** What it has spent today. */
+export const spentToday = (a: Agent, day = today()) => (a.usage?.day === day ? a.usage.dayCostUsd ?? 0 : 0);
+
+/** A positive number of dollars, or undefined (use the default). Zero or less, or not a number, is ignored. */
+const dollars = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : undefined);
+function budgetOf(v: unknown): Budget | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const b = { taskUsd: dollars((v as Budget).taskUsd), dayUsd: dollars((v as Budget).dayUsd) };
+  return b.taskUsd === undefined && b.dayUsd === undefined ? undefined : b;
+}
 
 export const AGENTS_PATH = join(HUB_HOME, "agents.json");
 export const workspaceDir = (id: string) => join(HUB_HOME, "workspaces", id);
@@ -73,6 +105,8 @@ export async function createAgent(input: NewAgent): Promise<Agent> {
     cwd: String(input.cwd ?? "").trim() || workspaceDir(id),
     allowedTools: strings(input.allowedTools),
     canDelegate: input.canDelegate === true,
+    ownBranch: input.ownBranch !== false,
+    ...(budgetOf(input.budget) ? { budget: budgetOf(input.budget) } : {}),
   };
   await saveAgents([...agents, agent]);
   return agent;
@@ -88,9 +122,19 @@ export async function updateAgent(id: string, patch: Partial<Agent> & { resetMem
   if (patch.cwd !== undefined) agent.cwd = String(patch.cwd).trim() || workspaceDir(id);
   if (patch.allowedTools !== undefined) agent.allowedTools = strings(patch.allowedTools);
   if (patch.canDelegate !== undefined) agent.canDelegate = patch.canDelegate === true;
+  if (patch.ownBranch !== undefined) agent.ownBranch = patch.ownBranch !== false;
+  if (patch.budget !== undefined) {
+    const b = budgetOf(patch.budget);
+    if (b) agent.budget = b;
+    else delete agent.budget;
+  }
   if (patch.sessionId !== undefined) agent.sessionId = patch.sessionId || undefined;
+  if (patch.sessionDir !== undefined) agent.sessionDir = patch.sessionDir || undefined;
+  if (typeof patch.sessionCostUsd === "number") agent.sessionCostUsd = patch.sessionCostUsd;
   if (patch.resetMemory) {
     delete agent.sessionId;
+    delete agent.sessionDir;
+    delete agent.sessionCostUsd;
     if (agent.usage) agent.usage.context = 0;
   }
   await saveAgents(agents);
@@ -103,12 +147,16 @@ export async function recordUsage(id: string, task: { inputTokens: number; outpu
   const agent = agents.find((a) => a.id === id);
   if (!agent) return;
   const u = agent.usage ?? { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
+  const day = today();
+  const round = (n: number) => Math.round(n * 1e6) / 1e6;
   agent.usage = {
     tasks: u.tasks + 1,
     inputTokens: u.inputTokens + task.inputTokens,
     outputTokens: u.outputTokens + task.outputTokens,
-    costUsd: Math.round((u.costUsd + task.costUsd) * 1e6) / 1e6,
+    costUsd: round(u.costUsd + task.costUsd),
     context: task.context || u.context,
+    day,
+    dayCostUsd: round(spentToday(agent, day) + task.costUsd),
   };
   await saveAgents(agents);
 }
