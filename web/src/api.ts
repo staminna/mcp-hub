@@ -78,6 +78,33 @@ export interface MarkdownFile {
 
 export type NewServer = Partial<McpServer> & { name: string };
 
+/** A dedicated Claude agent in #team. `servers` are hub server ids. */
+export interface Agent {
+  id: string;
+  name: string;
+  instructions: string;
+  servers: string[];
+  cwd: string;
+  allowedTools: string[];
+  canDelegate: boolean;
+  sessionId?: string;
+  running?: boolean;
+}
+export type NewAgent = Partial<Omit<Agent, "id">> & { name: string };
+
+export interface ChatMessage {
+  id: string;
+  at: string;
+  from: string;
+  kind: "text" | "task" | "approval" | "error";
+  text: string;
+  taskId?: string;
+  by?: string;
+  tool?: string;
+  input?: string;
+  status?: "running" | "done" | "failed" | "stopped" | "pending" | "allowed" | "denied";
+}
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
@@ -160,6 +187,16 @@ export const api = {
       if (done) return;
     }
   },
+
+  agents: () => request<Agent[]>("GET", "/api/agents"),
+  createAgent: (a: NewAgent) => request<Agent>("POST", "/api/agents", a),
+  updateAgent: (id: string, a: Partial<Agent> & { resetMemory?: boolean }) => request<Agent>("PUT", `/api/agents/${q(id)}`, a),
+  deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${q(id)}`),
+  chat: () => request<ChatMessage[]>("GET", "/api/chat"),
+  say: (text: string) => request<{ message: ChatMessage; started: string[] }>("POST", "/api/chat", { text }),
+  decide: (id: string, decision: "allow" | "deny" | "always") =>
+    request<{ ok: true }>("POST", `/api/chat/approvals/${q(id)}`, { decision }),
+  stopTask: (id: string) => request<{ ok: true }>("POST", `/api/chat/tasks/${q(id)}/stop`),
 
   skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
   repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),

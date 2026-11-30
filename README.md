@@ -22,7 +22,7 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 464 tests (backend + dashboard)
+npm test                # 501 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
@@ -138,6 +138,29 @@ can be added in one go.
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
 | **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: the official MCP Registry and npm, page by page; running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
 | **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | **X-ray**: what the editors have, what you used, what it costs and what's at risk<br>![X-ray](docs/screenshots/xray.jpg) |
+
+### Team
+
+A Slack-style channel, **#team**, where you work with Claude agents. Each agent is Claude
+(through the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
+using your `claude login`, no API key) with its own instructions, its own folder and only
+the hub servers you tick for it.
+
+- **New agent**: a name (you reach it as `@name`), what it does, a folder (empty gives it
+  `workspaces/<name>` in the hub folder), the servers it may use, and whether it may hand
+  tasks to other agents.
+- **Give it a task** by mentioning it: `@researcher compare these two libraries`. Its
+  words, its task card (Working / Done / Failed / Stopped, with a Stop button) and its
+  questions arrive live.
+- **You approve what it does.** Every tool call except reading files waits for **Allow**,
+  **Deny** or **Always allow for @agent** (remembered per agent; **Ask again** clears it).
+- **Agents delegate.** An agent with delegation on gets `list_agents` and `delegate_task`:
+  it hands work to the best agent and gets the answer back, at most 3 levels deep. Any
+  agent can propose a new one with `create_agent`, which always waits for your Allow.
+- Each agent remembers the channel between tasks (**Forget conversation** starts over).
+  One task per agent at a time; a task stops after 30 turns.
+- Stored in the hub folder, gitignored: `agents.json`, `chat/team.jsonl` (the latest
+  1000 messages) and `workspaces/`. After a restart, nothing is running or waiting.
 
 ### X-ray
 
@@ -281,6 +304,10 @@ else) is caught before an auto-sync writes anything.
   (folders `0700`); existing files keep their permissions; symlinks are written through.
   Secrets are write-only in the dashboard: names and status go out, values never do, and
   the Changes page gets field names only.
+- **Agents only get the servers you tick**, with `${VAR}`s filled from `.env` like sync
+  (a server with a missing variable is left out and the agent says so), and none of the
+  user or project settings in `~/.claude`. The agents API and the live stream send
+  server ids, never `.env` values.
 - Skills/memories: only existing `.md` files inside those folders can be edited.
 - **Find skills only downloads from the repos on its list**, never from an address the
   browser sends. It never replaces a skill you already have, never runs what it copies,

@@ -13,6 +13,7 @@ export type Route =
   | { view: "skills" }
   | { view: "memories" }
   | { view: "secrets" }
+  | { view: "team" }
   | { view: "404" };
 
 export function matchRoute(hash: string): Route {
@@ -20,7 +21,7 @@ export function matchRoute(hash: string): Route {
   if (path === "/") return { view: "dashboard" };
   const server = path.match(/^\/server\/(.+)$/);
   if (server) return { view: "server", id: decodeURIComponent(server[1]) };
-  const simple = ["add", "targets", "diff", "import", "discover", "find-skills", "skills", "memories", "secrets", "xray"] as const;
+  const simple = ["add", "targets", "diff", "import", "discover", "find-skills", "skills", "memories", "secrets", "xray", "team"] as const;
   const hit = simple.find((v) => path === `/${v}`);
   return hit ? { view: hit } : { view: "404" };
 }

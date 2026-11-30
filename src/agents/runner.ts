@@ -1,0 +1,169 @@
+import { mkdir } from "fs/promises";
+import { query, createSdkMcpServer, tool, type PermissionResult } from "@anthropic-ai/claude-agent-sdk";
+import { z } from "zod";
+import { post, update } from "./chat.js";
+import { ask } from "./approvals.js";
+import { agentServers } from "./servers.js";
+import { type Agent, createAgent, getAgent, loadAgents, updateAgent } from "./store.js";
+
+/** Guards so nothing runs away: turns per task and how deep delegation may go. */
+export const LIMITS = { maxTurns: 30, maxDepth: 3 };
+
+interface Running { taskId: string; abort: AbortController }
+const running = new Map<string, Running>();
+
+const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
+
+const TEAM_RULES = `
+You are one agent in a team chat (#team) inside MCP Hub. A person reads everything you write
+and must approve tool calls that change things. Keep messages short and say what you did.
+Use mcp__team__list_agents to see the team and mcp__team__delegate_task to hand work to the
+agent best suited to it; you get their answer back. If no agent fits and a new one would help,
+propose it with mcp__team__create_agent; the person decides.`;
+
+/** The in-process "team" MCP server each task gets: list, delegate, create. */
+function teamServer(self: Agent, depth: number) {
+  return createSdkMcpServer({
+    name: "team",
+    version: "1.0.0",
+    tools: [
+      tool("list_agents", "List the agents in the team: id (use it to delegate), name and what they do.", {}, async () => {
+        const agents = await loadAgents();
+        return text(JSON.stringify(agents.map((a) => ({ id: a.id, name: a.name, instructions: a.instructions.slice(0, 300), canDelegate: a.canDelegate })), null, 2));
+      }),
+      tool(
+        "delegate_task",
+        "Hand a task to another agent and wait for its final answer.",
+        { agent: z.string().describe("The agent's id, as in list_agents"), task: z.string().describe("What it should do, with all the context it needs") },
+        async ({ agent, task }) => {
+          if (!self.canDelegate) return text(`@${self.id} isn't allowed to delegate. Ask the person to switch it on.`);
+          if (depth + 1 > LIMITS.maxDepth) return text(`Delegation is limited to ${LIMITS.maxDepth} levels. Do this part yourself.`);
+          const target = await getAgent(agent.replace(/^@/, ""));
+          if (!target) return text(`There's no agent "${agent}". Use list_agents.`);
+          if (target.id === self.id) return text("You can't delegate to yourself.");
+          return text(await runTask(target.id, task, { depth: depth + 1, by: self.id }));
+        },
+      ),
+      tool(
+        "create_agent",
+        "Propose a new dedicated agent. The person must approve it before it exists.",
+        {
+          name: z.string().describe("Short name, e.g. Researcher"),
+          instructions: z.string().describe("Its role and how it should work"),
+          servers: z.array(z.string()).optional().describe("Hub server ids it may use"),
+        },
+        async ({ name, instructions, servers }) => {
+          try {
+            const created = await createAgent({ name, instructions, servers: servers ?? [] });
+            await post({ kind: "text", from: self.id, text: `Created @${created.id}.` });
+            return text(`Created @${created.id}. You can delegate to it now.`);
+          } catch (err) {
+            return text((err as Error).message);
+          }
+        },
+      ),
+    ],
+  });
+}
+
+export interface TaskOptions { depth?: number; by?: string }
+
+/**
+ * Run one task for an agent: posts a task card, streams what it says into #team, asks the
+ * person before tools, and returns its final answer (also for a delegating agent).
+ */
+export async function runTask(agentId: string, prompt: string, { depth = 0, by = "you" }: TaskOptions = {}): Promise<string> {
+  const agent = await getAgent(agentId);
+  if (!agent) return `There's no agent @${agentId}.`;
+  if (running.has(agent.id)) {
+    await post({ kind: "error", from: agent.id, text: `@${agent.id} is busy with another task. Try again when it's done.` });
+    return `@${agent.id} is busy with another task.`;
+  }
+
+  const task = await post({ kind: "task", from: agent.id, by, text: prompt, status: "running" });
+  const abort = new AbortController();
+  running.set(agent.id, { taskId: task.id, abort });
+  let answer = "";
+  let sessionId: string | undefined;
+
+  try {
+    const { servers, skipped } = await agentServers(agent.servers);
+    for (const s of skipped) {
+      await post({ kind: "error", from: agent.id, taskId: task.id, text: `Not using ${s.id}: it ${s.reason}.` });
+    }
+    await mkdir(agent.cwd, { recursive: true });
+
+    const canUseTool = async (toolName: string, input: Record<string, unknown>, { signal }: { signal: AbortSignal }): Promise<PermissionResult> => {
+      const decision = await ask(agent, task.id, toolName, input, signal);
+      if (decision === "always") {
+        const fresh = await getAgent(agent.id);
+        if (fresh && !fresh.allowedTools.includes(toolName)) {
+          await updateAgent(agent.id, { allowedTools: [...fresh.allowedTools, toolName] });
+        }
+        agent.allowedTools.push(toolName);
+      }
+      return decision === "deny"
+        ? { behavior: "deny", message: "The person in the chat said no to this. Don't retry it; say what you'd need instead." }
+        : { behavior: "allow", updatedInput: input };
+    };
+
+    const messages = query({
+      prompt,
+      options: {
+        cwd: agent.cwd,
+        systemPrompt: { type: "preset", preset: "claude_code", append: `${TEAM_RULES}\n\nYour role (@${agent.id}, ${agent.name}):\n${agent.instructions}` },
+        settingSources: [],
+        mcpServers: { ...servers, team: teamServer(agent, depth) },
+        maxTurns: LIMITS.maxTurns,
+        abortController: abort,
+        canUseTool,
+        ...(agent.sessionId ? { resume: agent.sessionId } : {}),
+      },
+    });
+
+    for await (const m of messages) {
+      if ("session_id" in m && typeof m.session_id === "string") sessionId = m.session_id;
+      if (m.type === "assistant" && m.parent_tool_use_id === null) {
+        for (const block of m.message.content) {
+          if (block.type === "text" && block.text.trim()) {
+            await post({ kind: "text", from: agent.id, taskId: task.id, text: block.text.trim() });
+          }
+        }
+      } else if (m.type === "result") {
+        answer = m.subtype === "success" ? m.result : `Stopped early (${m.subtype.replace(/_/g, " ")}).`;
+        if (m.subtype !== "success") await post({ kind: "error", from: agent.id, taskId: task.id, text: answer });
+      }
+    }
+    await update(task.id, { status: abort.signal.aborted ? "stopped" : "done" });
+  } catch (err) {
+    const stopped = abort.signal.aborted;
+    answer = stopped ? "Stopped by the person in the chat." : `Failed: ${(err as Error).message}`;
+    if (!stopped) await post({ kind: "error", from: agent.id, taskId: task.id, text: answer });
+    await update(task.id, { status: stopped ? "stopped" : "failed" });
+  } finally {
+    running.delete(agent.id);
+    if (sessionId && sessionId !== agent.sessionId) {
+      await updateAgent(agent.id, { sessionId }).catch(() => undefined);
+    }
+  }
+  return answer || "(no answer)";
+}
+
+/** Stop a running task by its task id. False when nothing with that id is running. */
+export function stopTask(taskId: string): boolean {
+  for (const r of running.values()) {
+    if (r.taskId === taskId) {
+      r.abort.abort();
+      return true;
+    }
+  }
+  return false;
+}
+
+export function stopAgent(agentId: string): boolean {
+  const r = running.get(agentId);
+  if (r) r.abort.abort();
+  return Boolean(r);
+}
+
+export const isRunning = (agentId: string) => running.has(agentId);

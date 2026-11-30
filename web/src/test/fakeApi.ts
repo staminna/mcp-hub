@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
+import type { Agent, ChatMessage, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -26,6 +26,8 @@ export interface FakeState {
   sync: Record<string, Partial<SyncResult>>;
   importLogs: string[];
   secrets: SecretVar[];
+  agents: Agent[];
+  chat: ChatMessage[];
   /** Values written through the fake (the real API never returns them) */
   secretValues: Record<string, string>;
   /** "METHOD /path" (path without query) → forced failure */
@@ -49,6 +51,8 @@ export const server = (o: Partial<McpServer> & { id: string }): McpServer => ({
 
 export function defaultState(): FakeState {
   return {
+    agents: [],
+    chat: [],
     servers: [
       server({ id: "fetch", tags: ["web"], targets: ["claude-code", "cursor"] }),
       server({ id: "remote", transport: "streamable-http", command: undefined, args: undefined, url: "https://example.com/mcp", env: { TOKEN: "${REMOTE_TOKEN}", MODE: "fast" } }),
@@ -214,6 +218,42 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         st.servers.splice(i, 1);
         return new Response(null, { status: 204 });
       }
+    }
+    if (key === "GET /api/agents") return json(st.agents);
+    if (key === "POST /api/agents") {
+      const a: Agent = { id: body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: body.name, instructions: body.instructions ?? "",
+        servers: body.servers ?? [], cwd: body.cwd || "/hub/workspaces/x", allowedTools: [], canDelegate: Boolean(body.canDelegate) };
+      st.agents.push(a);
+      return json(a, 201);
+    }
+    if ((m = path.match(/^\/api\/agents\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      const i = st.agents.findIndex((a) => a.id === id);
+      if (i < 0) return json({ error: `No agent @${id}` }, 404);
+      if (method === "DELETE") { st.agents.splice(i, 1); return new Response(null, { status: 204 }); }
+      const { resetMemory, ...patch } = body;
+      st.agents[i] = { ...st.agents[i], ...patch };
+      if (resetMemory) delete st.agents[i].sessionId;
+      return json(st.agents[i]);
+    }
+    if (key === "GET /api/chat") return json(st.chat);
+    if (key === "POST /api/chat") {
+      const message: ChatMessage = { id: `m${st.chat.length + 1}`, at: "2026-11-30T12:00:00.000Z", from: "you", kind: "text", text: body.text };
+      st.chat.push(message);
+      const started = st.agents.filter((a) => body.text.includes(`@${a.id}`)).map((a) => a.id);
+      return json({ message, started }, 201);
+    }
+    if ((m = path.match(/^\/api\/chat\/approvals\/([^/]+)$/))) {
+      const msg = st.chat.find((x) => x.id === decodeURIComponent(m![1]));
+      if (!msg || msg.status !== "pending") return json({ error: "That request isn't waiting any more" }, 409);
+      msg.status = body.decision === "deny" ? "denied" : "allowed";
+      return json({ ok: true });
+    }
+    if ((m = path.match(/^\/api\/chat\/tasks\/([^/]+)\/stop$/))) {
+      const msg = st.chat.find((x) => x.id === decodeURIComponent(m![1]));
+      if (!msg || msg.status !== "running") return json({ error: "That task isn't running" }, 409);
+      msg.status = "stopped";
+      return json({ ok: true });
     }
     if (key === "GET /api/secrets") return json(st.secrets);
     if ((m = path.match(/^\/api\/secrets\/([^/]+)$/))) {

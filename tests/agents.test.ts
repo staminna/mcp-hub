@@ -1,0 +1,360 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { existsSync, writeFileSync } from "fs";
+import { join } from "path";
+import { HUB_ENV_PATH, HUB_HOME } from "../src/config/defaults.js";
+import { saveConfig } from "../src/config/store.js";
+import {
+  AGENTS_PATH, createAgent, deleteAgent, getAgent, loadAgents, mentions, slug, updateAgent, workspaceDir,
+} from "../src/agents/store.js";
+import { CHAT_PATH, chatEvents, forgetChat, post, readChat, update, type ChatMessage } from "../src/agents/chat.js";
+import { agentServers } from "../src/agents/servers.js";
+import { ask, decide, isWaiting, preview } from "../src/agents/approvals.js";
+import { LIMITS, isRunning, runTask, stopAgent, stopTask } from "../src/agents/runner.js";
+import { server, config, write, read, remove } from "./helpers.js";
+
+type Opts = any;
+const sdk = vi.hoisted(() => ({
+  script: (async function* (_args: any): AsyncGenerator<any> {}) as (args: any) => AsyncGenerator<any>,
+  calls: [] as any[],
+}));
+vi.mock("@anthropic-ai/claude-agent-sdk", () => ({
+  query: (args: any) => { sdk.calls.push(args); return sdk.script(args); },
+  tool: (name: string, description: string, shape: unknown, handler: unknown) => ({ name, description, shape, handler }),
+  createSdkMcpServer: (o: any) => ({ type: "sdk", name: o.name, instance: o }),
+}));
+
+const init = (session = "sess-1") => ({ type: "system", subtype: "init", session_id: session });
+const say = (text: string, parent: string | null = null) => ({ type: "assistant", parent_tool_use_id: parent, message: { content: [{ type: "text", text }, { type: "tool_use", name: "x" }] } });
+const done = (result: string) => ({ type: "result", subtype: "success", result });
+const teamTool = (opts: Opts, name: string) => opts.mcpServers.team.instance.tools.find((t: any) => t.name === name).handler;
+const texts = (r: { content: { text: string }[] }) => r.content[0].text;
+const chat = async () => (await readChat()).map((m) => `${m.kind}${m.status ? ":" + m.status : ""} ${m.from} ${m.text}`);
+
+/** Answer every approval card the same way, as the person in the chat would. */
+function autoDecide(decision: "allow" | "deny" | "always") {
+  const on = (m: ChatMessage) => { if (m.kind === "approval" && m.status === "pending") setTimeout(() => void decide(m.id, decision), 0); };
+  chatEvents.on("message", on);
+  return () => chatEvents.off("message", on);
+}
+
+const node = process.execPath;
+beforeEach(async () => {
+  remove(AGENTS_PATH);
+  remove(CHAT_PATH);
+  remove(join(HUB_HOME, "workspaces"));
+  forgetChat();
+  sdk.calls = [];
+  sdk.script = async function* () { yield init(); yield done("ok"); };
+  write(HUB_ENV_PATH, "TOKEN=secret-value\n");
+  await saveConfig(config([
+    server({ id: "local", command: node, args: ["s.js"], env: { KEY: "${TOKEN}" } }),
+    server({ id: "web", transport: "streamable-http", command: undefined, args: undefined, url: "https://x.test/mcp", headers: { Authorization: "Bearer ${TOKEN}" } }),
+    server({ id: "events", transport: "sse", command: undefined, args: undefined, url: "https://x.test/sse" }),
+    server({ id: "needs", command: node, env: { K: "${NOT_SET_ANYWHERE}" } }),
+    server({ id: "off", command: node, disabled: true }),
+    server({ id: "nocmd", command: undefined }),
+    server({ id: "nourl", transport: "sse", command: undefined, url: undefined }),
+  ]));
+});
+
+describe("agent store", () => {
+  it("creates agents with an @id from the name and safe defaults", async () => {
+    const a = await createAgent({ name: "  Code Reviewer! ", instructions: " Review ", servers: ["local", 3 as any], canDelegate: true });
+    expect(a).toEqual({ id: "code-reviewer", name: "Code Reviewer!", instructions: "Review", servers: ["local"], cwd: workspaceDir("code-reviewer"), allowedTools: [], canDelegate: true });
+    expect(await loadAgents()).toEqual([a]);
+    expect(await getAgent("CODE-REVIEWER")).toEqual(a);
+    expect((await createAgent({ name: "B", cwd: "/tmp/x", allowedTools: ["Bash"] })).cwd).toBe("/tmp/x");
+  });
+
+  it("refuses empty, reserved and duplicate names", async () => {
+    await expect(createAgent({ name: "!!!" })).rejects.toThrow(/needs a name/);
+    await expect(createAgent({ name: undefined as any })).rejects.toThrow(/needs a name/);
+    await expect(createAgent({ name: "You" })).rejects.toThrow(/reserved/);
+    await createAgent({ name: "Ana" });
+    await expect(createAgent({ name: "ana" })).rejects.toThrow(/already an agent called @ana/);
+    expect(slug("Ção Ñu")).toBe("cao-nu");
+  });
+
+  it("updates fields, forgets the session, and deletes", async () => {
+    await createAgent({ name: "Ana" });
+    let a = await updateAgent("ana", { name: "  ", instructions: " New ", servers: ["web"], cwd: "", allowedTools: ["Bash"], canDelegate: true, sessionId: "s1" });
+    expect(a).toMatchObject({ name: "Ana", instructions: "New", servers: ["web"], cwd: workspaceDir("ana"), allowedTools: ["Bash"], canDelegate: true, sessionId: "s1" });
+    a = await updateAgent("ana", { name: "Ana B", cwd: "/w", sessionId: "" });
+    expect(a.sessionId).toBeUndefined();
+    await updateAgent("ana", { sessionId: "s2" });
+    expect((await updateAgent("ana", { resetMemory: true })).sessionId).toBeUndefined();
+    await expect(updateAgent("nobody", {})).rejects.toThrow(/No agent @nobody/);
+    expect(await deleteAgent("ana")).toBe(true);
+    expect(await deleteAgent("ana")).toBe(false);
+  });
+
+  it("reads a missing or odd agents file as empty", async () => {
+    expect(await loadAgents()).toEqual([]);
+    writeFileSync(AGENTS_PATH, "{}");
+    expect(await loadAgents()).toEqual([]);
+  });
+
+  it("finds each mentioned agent once, in order", async () => {
+    const a = await createAgent({ name: "Ana" });
+    const b = await createAgent({ name: "Bo" });
+    expect(mentions("@Bo and @ana, then @bo again and @nobody, email x@y", [a, b]).map((x) => x.id)).toEqual(["bo", "ana"]);
+  });
+});
+
+describe("chat", () => {
+  it("posts, updates and keeps messages on disk", async () => {
+    const seen: ChatMessage[] = [];
+    chatEvents.on("message", (m) => seen.push(m));
+    const m = await post({ kind: "text", from: "you", text: "hi" });
+    expect(await update(m.id, { text: "hello" })).toMatchObject({ text: "hello" });
+    expect(await update("nope", { text: "x" })).toBeUndefined();
+    expect(seen.map((x) => x.text)).toEqual(["hi", "hello"]);
+    forgetChat();
+    expect((await readChat()).map((x) => x.text)).toEqual(["hello"]);
+    expect(read(CHAT_PATH).trim().split("\n")).toHaveLength(1);
+    chatEvents.removeAllListeners("message");
+  });
+
+  it("after a restart, nothing is running or waiting, and broken lines are skipped", async () => {
+    write(CHAT_PATH, [
+      JSON.stringify({ id: "1", at: "t", from: "a", kind: "task", text: "t", status: "running" }),
+      "{broken",
+      "",
+      JSON.stringify({ id: "2", at: "t", from: "a", kind: "approval", text: "p", status: "pending" }),
+    ].join("\n"));
+    expect((await readChat()).map((m) => m.status)).toEqual(["stopped", "denied"]);
+  });
+
+  it("keeps the latest 1000 and honours the limit", async () => {
+    write(CHAT_PATH, Array.from({ length: 1000 }, (_, i) => JSON.stringify({ id: String(i), at: "t", from: "you", kind: "text", text: String(i) })).join("\n"));
+    await post({ kind: "text", from: "you", text: "new" });
+    const all = await readChat(5000);
+    expect(all).toHaveLength(1000);
+    expect(all[0].text).toBe("1");
+    expect((await readChat(2)).map((m) => m.text)).toEqual(["999", "new"]);
+  });
+});
+
+describe("agent servers", () => {
+  it("fills secrets from .env and skips what can't be used", async () => {
+    const { servers, skipped } = await agentServers(["local", "web", "events", "needs", "off", "nocmd", "nourl", "gone"]);
+    expect(servers).toEqual({
+      local: { type: "stdio", command: node, args: ["s.js"], env: { KEY: "secret-value" } },
+      web: { type: "http", url: "https://x.test/mcp", headers: { Authorization: "Bearer secret-value" } },
+      events: { type: "sse", url: "https://x.test/sse", headers: {} },
+    });
+    expect(skipped).toEqual([
+      { id: "needs", reason: "needs NOT_SET_ANYWHERE in .env" },
+      { id: "off", reason: "is switched off in the hub" },
+      { id: "nocmd", reason: "has no command" },
+      { id: "nourl", reason: "has no URL" },
+      { id: "gone", reason: "isn't in the hub any more" },
+    ]);
+  });
+
+  it("gives a stdio server without args or env empty ones", async () => {
+    await saveConfig(config([server({ id: "bare", command: node, args: undefined, env: undefined })]));
+    expect((await agentServers(["bare"])).servers.bare).toEqual({ type: "stdio", command: node, args: [], env: {} });
+  });
+});
+
+describe("approvals", () => {
+  it("lets read-only and always-allowed tools through, but never create_agent", async () => {
+    const a = await createAgent({ name: "Ana", allowedTools: ["Bash", "mcp__team__create_agent"] });
+    expect(await ask(a, "t", "Read", {})).toBe("allow");
+    expect(await ask(a, "t", "Bash", {})).toBe("allow");
+    const stop = autoDecide("deny");
+    expect(await ask(a, "t", "mcp__team__create_agent", { name: "x" })).toBe("deny");
+    stop();
+    expect((await readChat()).at(-1)).toMatchObject({ kind: "approval", tool: "mcp__team__create_agent", status: "denied", from: "ana" });
+  });
+
+  it("waits for the answer and denies when the task stops", async () => {
+    const a = await createAgent({ name: "Ana" });
+    const ctrl = new AbortController();
+    const answer = ask(a, "t", "Write", { file_path: "x" }, ctrl.signal);
+    await vi.waitFor(async () => expect((await readChat()).at(-1)?.status).toBe("pending"));
+    const card = (await readChat()).at(-1)!;
+    expect(isWaiting(card.id)).toBe(true);
+    ctrl.abort();
+    expect(await answer).toBe("deny");
+    expect(await decide(card.id, "allow")).toBe(false);
+    const aborted = new AbortController();
+    aborted.abort();
+    expect(await ask(a, "t", "Write", {}, aborted.signal)).toBe("deny");
+  });
+
+  it("shortens long previews and keeps strings as they are", () => {
+    expect(preview("ls")).toBe("ls");
+    expect(preview({ a: 1 })).toBe('{\n  "a": 1\n}');
+    expect(preview("x".repeat(2500))).toHaveLength(2002);
+  });
+});
+
+describe("runTask", () => {
+  it("runs a task with the agent's servers, streams its words and remembers the session", async () => {
+    await createAgent({ name: "Ana", instructions: "Be kind", servers: ["local", "needs"] });
+    sdk.script = async function* () {
+      yield init("sess-9");
+      yield say("Working on it");
+      yield say("inner thought", "tool-1");
+      yield { type: "assistant", parent_tool_use_id: null, session_id: "sess-9", message: { content: [{ type: "text", text: "   " }] } };
+      yield done("All done");
+    };
+    expect(await runTask("ana", "do it")).toBe("All done");
+    const opts = sdk.calls[0].options;
+    expect(sdk.calls[0].prompt).toBe("do it");
+    expect(Object.keys(opts.mcpServers)).toEqual(["local", "team"]);
+    expect(opts).toMatchObject({ cwd: workspaceDir("ana"), settingSources: [], maxTurns: LIMITS.maxTurns });
+    expect(opts.resume).toBeUndefined();
+    expect(opts.systemPrompt.append).toContain("Be kind");
+    expect(existsSync(workspaceDir("ana"))).toBe(true);
+    expect(await chat()).toEqual([
+      "task:done ana do it",
+      "error ana Not using needs: it needs NOT_SET_ANYWHERE in .env.",
+      "text ana Working on it",
+    ]);
+    expect((await getAgent("ana"))!.sessionId).toBe("sess-9");
+    expect(isRunning("ana")).toBe(false);
+
+    await runTask("ana", "again");
+    expect(sdk.calls[1].options.resume).toBe("sess-9");
+  });
+
+  it("asks before tools: deny tells the agent no, always remembers the tool", async () => {
+    await createAgent({ name: "Ana" });
+    const results: any[] = [];
+    sdk.script = async function* (args) {
+      const signal = new AbortController().signal;
+      results.push(await args.options.canUseTool("Bash", { command: "ls" }, { signal }));
+      results.push(await args.options.canUseTool("Bash", { command: "pwd" }, { signal }));
+      yield done("fine");
+    };
+    let stop = autoDecide("deny");
+    await runTask("ana", "x");
+    stop();
+    expect(results[0]).toMatchObject({ behavior: "deny" });
+
+    results.length = 0;
+    stop = autoDecide("always");
+    await runTask("ana", "y");
+    stop();
+    expect(results).toEqual([{ behavior: "allow", updatedInput: { command: "ls" } }, { behavior: "allow", updatedInput: { command: "pwd" } }]);
+    expect((await getAgent("ana"))!.allowedTools).toEqual(["Bash"]);
+    // x asked twice; y asked once, then the remembered tool went through
+    expect((await readChat()).filter((m) => m.kind === "approval" && m.tool === "Bash").length).toBe(3);
+  });
+
+  it("doesn't add a tool twice when always is clicked again", async () => {
+    await createAgent({ name: "Ana" });
+    sdk.script = async function* (args) {
+      const signal = new AbortController().signal;
+      await updateAgent("ana", { allowedTools: ["Bash"] }); // saved by another task meanwhile
+      await args.options.canUseTool("Bash", {}, { signal });
+      yield done("ok");
+    };
+    const stop = autoDecide("always");
+    await runTask("ana", "x");
+    stop();
+    expect((await getAgent("ana"))!.allowedTools).toEqual(["Bash"]);
+  });
+
+  it("refuses unknown agents and a second task while busy", async () => {
+    expect(await runTask("ghost", "x")).toBe("There's no agent @ghost.");
+    await createAgent({ name: "Ana" });
+    let release!: () => void;
+    sdk.script = async function* () { await new Promise<void>((r) => (release = r)); yield done("first"); };
+    const first = runTask("ana", "one");
+    await vi.waitFor(() => expect(isRunning("ana")).toBe(true));
+    expect(await runTask("ana", "two")).toBe("@ana is busy with another task.");
+    release();
+    expect(await first).toBe("first");
+    expect((await chat()).at(-1)).toBe("error ana @ana is busy with another task. Try again when it's done.");
+  });
+
+  it("stops a task by id or by agent", async () => {
+    await createAgent({ name: "Ana" });
+    sdk.script = async function* (args) {
+      await new Promise<void>((resolve) => args.options.abortController.signal.addEventListener("abort", () => resolve()));
+      yield { type: "result", subtype: "error_during_execution", session_id: "s" };
+    };
+    const t = runTask("ana", "long");
+    await vi.waitFor(async () => expect(isRunning("ana")).toBe(true));
+    const task = (await readChat()).find((m) => m.kind === "task")!;
+    expect(stopTask("nope")).toBe(false);
+    expect(stopTask(task.id)).toBe(true);
+    await t;
+    expect((await readChat()).find((m) => m.id === task.id)!.status).toBe("stopped");
+
+    sdk.script = async function* (args) {
+      await new Promise<void>((resolve) => args.options.abortController.signal.addEventListener("abort", () => resolve()));
+      throw new Error("aborted");
+    };
+    const t2 = runTask("ana", "long again");
+    await vi.waitFor(() => expect(isRunning("ana")).toBe(true));
+    expect(stopAgent("ana")).toBe(true);
+    expect(await t2).toBe("Stopped by the person in the chat.");
+    expect(stopAgent("ana")).toBe(false);
+  });
+
+  it("reports failures and early stops", async () => {
+    await createAgent({ name: "Ana" });
+    sdk.script = async function* () { throw new Error("no login"); };
+    expect(await runTask("ana", "x")).toBe("Failed: no login");
+    sdk.script = async function* () { yield { type: "result", subtype: "error_max_turns", session_id: "s" }; };
+    expect(await runTask("ana", "y")).toBe("Stopped early (error max turns).");
+    sdk.script = async function* () { yield init(); };
+    expect(await runTask("ana", "z")).toBe("(no answer)");
+    expect((await chat()).filter((l) => l.startsWith("task:")).map((l) => l.split(" ")[0])).toEqual(["task:failed", "task:done", "task:done"]);
+  });
+
+  it("still finishes when saving the session fails", async () => {
+    await createAgent({ name: "Ana" });
+    sdk.script = async function* () { await deleteAgent("ana"); yield init("s-new"); yield done("ok"); };
+    expect(await runTask("ana", "x")).toBe("ok");
+  });
+});
+
+describe("team tools", () => {
+  const optsFor = async (agent: string) => {
+    let captured: Opts;
+    sdk.script = async function* (args) { captured = args.options; yield done("ok"); };
+    await runTask(agent, "go");
+    sdk.script = async function* () { yield done("ok"); };
+    return captured!;
+  };
+
+  it("lists the team", async () => {
+    await createAgent({ name: "Ana", instructions: "x".repeat(400), canDelegate: true });
+    const list = JSON.parse(texts(await teamTool(await optsFor("ana"), "list_agents")({})));
+    expect(list).toEqual([{ id: "ana", name: "Ana", instructions: "x".repeat(300), canDelegate: true }]);
+  });
+
+  it("delegates only when allowed, to someone else, within the depth limit", async () => {
+    await createAgent({ name: "Lead", canDelegate: true });
+    await createAgent({ name: "Solo" });
+    await createAgent({ name: "Writer" });
+    const delegate = teamTool(await optsFor("lead"), "delegate_task");
+    sdk.script = async function* (args) { yield done(`wrote: ${args.prompt}`); };
+    expect(texts(await delegate({ agent: "@writer", task: "a poem" }))).toBe("wrote: a poem");
+    expect((await readChat()).find((m) => m.kind === "task" && m.from === "writer")).toMatchObject({ by: "lead", status: "done" });
+    expect(texts(await delegate({ agent: "nobody", task: "x" }))).toMatch(/no agent "nobody"/);
+    expect(texts(await delegate({ agent: "lead", task: "x" }))).toBe("You can't delegate to yourself.");
+    expect(texts(await teamTool(await optsFor("solo"), "delegate_task")({ agent: "writer", task: "x" }))).toMatch(/isn't allowed to delegate/);
+
+    // a chain at the limit can't go deeper
+    let deep: Opts;
+    sdk.script = async function* (args) { deep = args.options; yield done("ok"); };
+    await runTask("lead", "go", { depth: LIMITS.maxDepth });
+    expect(texts(await teamTool(deep!, "delegate_task")({ agent: "writer", task: "x" }))).toMatch(/limited to 3 levels/);
+  });
+
+  it("creates an agent, or says why it couldn't", async () => {
+    await createAgent({ name: "Lead" });
+    const create = teamTool(await optsFor("lead"), "create_agent");
+    expect(texts(await create({ name: "Researcher", instructions: "Find things" }))).toBe("Created @researcher. You can delegate to it now.");
+    expect((await getAgent("researcher"))!.servers).toEqual([]);
+    expect(texts(await create({ name: "Researcher", instructions: "again", servers: ["web"] }))).toMatch(/already an agent/);
+    expect((await chat()).at(-1)).toBe("text lead Created @researcher.");
+  });
+});

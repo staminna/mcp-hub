@@ -10,10 +10,12 @@ import { FindSkills } from "./pages/FindSkills.tsx";
 import { Xray } from "./pages/Xray.tsx";
 import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
+import { Team } from "./pages/Team.tsx";
 import { Empty } from "./components/ui.tsx";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
   { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
+  { view: "team", label: "Team", hash: "#/team" },
   { view: "xray", label: "X-ray", hash: "#/xray" },
   { view: "diff", label: "Changes", hash: "#/diff" },
   { view: "targets", label: "Editors", hash: "#/targets" },
@@ -41,6 +43,7 @@ function Page({ route }: { route: Route }) {
     case "skills": return <MarkdownBrowser key="skills" kind="skills" />;
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;
+    case "team": return <Team />;
     default:
       return <div className="page"><Empty title="There's no page here" action={<a className="btn btn-ghost" href="#/">Go to servers</a>} /></div>;
   }
