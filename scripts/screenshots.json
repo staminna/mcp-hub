@@ -1,0 +1,15 @@
+[
+ {"name":"team","hash":"/team","wait":5000},
+ {"name":"github","hash":"/github/modelcontextprotocol/servers","wait":6000},
+ {"name":"servers","hash":"/","wait":5000},
+ {"name":"dots","hash":"/","wait":5000,"clipSelector":".matrix-wrap","maxHeight":600,"scale":1.5},
+ {"name":"changes","hash":"/diff","wait":4000},
+ {"name":"editors","hash":"/targets","wait":4000},
+ {"name":"secrets","hash":"/secrets","wait":4000},
+ {"name":"skills","hash":"/skills","wait":4000,"js":"document.querySelector('.md-item').click();"},
+ {"name":"memories","hash":"/memories","wait":4000,"js":"document.querySelector('.md-item').click();"},
+ {"name":"import","hash":"/import","wait":4000},
+ {"name":"find-servers","hash":"/discover","wait":7000},
+ {"name":"find-skills","hash":"/find-skills","wait":8000},
+ {"name":"xray","hash":"/xray","wait":7000}
+]

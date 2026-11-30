@@ -12,6 +12,7 @@ interface FormState {
   args: string;
   cwd: string;
   url: string;
+  headers: string;
   env: string;
   tags: string;
   allTargets: boolean;
@@ -27,6 +28,7 @@ function toForm(s?: Partial<McpServer>): FormState {
     args: (s?.args ?? []).join("\n"),
     cwd: s?.cwd ?? "",
     url: s?.url ?? "",
+    headers: Object.entries(s?.headers ?? {}).map(([k, v]) => `${k}: ${v}`).join("\n"),
     env: Object.entries(s?.env ?? {}).map(([k, v]) => `${k}=${v}`).join("\n"),
     tags: (s?.tags ?? []).join(", "),
     allTargets: s?.targets === "*",
@@ -43,6 +45,16 @@ function parseEnv(raw: string): Record<string, string> | undefined {
   return Object.keys(env).length ? env : undefined;
 }
 
+/** "Name: value" lines. The first colon splits them, so a value can hold colons of its own. */
+function parseHeaders(raw: string): Record<string, string> | undefined {
+  const headers: Record<string, string> = {};
+  for (const line of raw.split("\n")) {
+    const i = line.indexOf(":");
+    if (i > 0) headers[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+  }
+  return Object.keys(headers).length ? headers : undefined;
+}
+
 function fromForm(f: FormState): Partial<McpServer> & { name: string } {
   const stdio = f.transport === "stdio";
   const lines = (s: string) => s.split("\n").map((x) => x.trim()).filter(Boolean);
@@ -54,6 +66,7 @@ function fromForm(f: FormState): Partial<McpServer> & { name: string } {
     args: stdio ? lines(f.args) : undefined,
     cwd: stdio ? f.cwd.trim() || undefined : undefined,
     url: stdio ? undefined : f.url.trim(),
+    headers: stdio ? undefined : parseHeaders(f.headers),
     env: parseEnv(f.env),
     tags: f.tags.split(",").map((t) => t.trim()).filter(Boolean),
     targets: f.allTargets ? "*" : f.targets,
@@ -130,10 +143,18 @@ export function ServerForm({
             </label>
           </>
         ) : (
-          <label className="field span-2">
-            <span>URL</span>
-            <input className="mono" value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/mcp" />
-          </label>
+          <>
+            <label className="field span-2">
+              <span>URL</span>
+              <input className="mono" value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://example.com/mcp" />
+            </label>
+            <label className="field span-2">
+              <span>Headers, one Name: value per line</span>
+              <textarea className="mono" rows={Math.min(8, Math.max(2, f.headers.split("\n").length + 1))} value={f.headers} onChange={(e) => set("headers", e.target.value)}
+                placeholder={"Authorization: Bearer ${ACME_TOKEN}"} />
+              <small>For a server that wants a key. Write it as <code>{"${VAR}"}</code> and set the value under Secrets; a key typed here is moved to <code>.env</code> when you save.</small>
+            </label>
+          </>
         )}
 
         <label className="field span-2">

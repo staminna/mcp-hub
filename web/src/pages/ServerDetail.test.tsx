@@ -21,6 +21,19 @@ describe("ServerDetail", () => {
     expect(await screen.findByText("Copied")).toBeTruthy();
   });
 
+  it("shows a remote server's headers, with keys as references to .env", async () => {
+    installFakeApi({ servers: [server({
+      id: "acme", transport: "streamable-http", command: undefined, args: undefined, url: "https://acme.example/mcp",
+      headers: { Authorization: "Bearer ${ACME_KEY}", Accept: "application/json" },
+    })] });
+    renderWithToasts(<ServerDetail id="acme" />);
+    await screen.findByText("acme", { selector: "h1" });
+    expect(screen.getByText("Headers", { selector: "h2" })).toBeTruthy();
+    const key = screen.getByText("Authorization").closest(".env-row")!;
+    expect(key.textContent).toContain("Bearer ${ACME_KEY} (filled in from .env at sync; manage secrets)");
+    expect(screen.getByText("Accept").closest(".env-row")!.textContent).toBe("Acceptapplication/json");
+  });
+
   it("shows a stdio server with tags, cwd and specific editors; copy works without a clipboard", async () => {
     installFakeApi({ servers: [server({ id: "s", tags: ["t"], cwd: "/work", targets: ["cursor", "gemini"], description: "Desc" })] });
     const { user } = renderWithToasts(<ServerDetail id="s" />);

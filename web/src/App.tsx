@@ -6,12 +6,21 @@ import { Targets } from "./pages/Targets.tsx";
 import { Diff } from "./pages/Diff.tsx";
 import { Import } from "./pages/Import.tsx";
 import { Discover } from "./pages/Discover.tsx";
+import { FindSkills } from "./pages/FindSkills.tsx";
+import { Xray } from "./pages/Xray.tsx";
 import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
+import { Team } from "./pages/Team.tsx";
+import { GitHub } from "./pages/GitHub.tsx";
 import { Empty } from "./components/ui.tsx";
+import { useTheme } from "./theme.ts";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
+  { view: "team", label: "Team", hash: "#/team" },
+  { view: "github", label: "GitHub", hash: "#/github" },
+  null,
   { view: "dashboard", label: "Servers", hash: "#/", also: ["server", "add"] },
+  { view: "xray", label: "X-ray", hash: "#/xray" },
   { view: "diff", label: "Changes", hash: "#/diff" },
   { view: "targets", label: "Editors", hash: "#/targets" },
   { view: "secrets", label: "Secrets", hash: "#/secrets" },
@@ -21,6 +30,7 @@ const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["vi
   null,
   { view: "import", label: "Import", hash: "#/import" },
   { view: "discover", label: "Find servers", hash: "#/discover" },
+  { view: "find-skills", label: "Find skills", hash: "#/find-skills" },
 ];
 
 function Page({ route }: { route: Route }) {
@@ -32,9 +42,13 @@ function Page({ route }: { route: Route }) {
     case "diff": return <Diff />;
     case "import": return <Import />;
     case "discover": return <Discover />;
+    case "find-skills": return <FindSkills />;
+    case "xray": return <Xray />;
     case "skills": return <MarkdownBrowser key="skills" kind="skills" />;
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;
+    case "team": return <Team />;
+    case "github": return <GitHub key={route.repo ?? ""} repo={route.repo} />;
     default:
       return <div className="page"><Empty title="There's no page here" action={<a className="btn btn-ghost" href="#/">Go to servers</a>} /></div>;
   }
@@ -42,12 +56,13 @@ function Page({ route }: { route: Route }) {
 
 export function App() {
   const route = useRoute();
+  const [theme, setTheme] = useTheme();
   return (
     <div className="shell">
       <aside className="sidebar">
         <a className="brand" href="#/">
           <span className="brand-mark" aria-hidden="true"><i /><i /><i /><i /></span>
-          MCP Hub
+          Meshora
         </a>
         <nav className="nav">
           {NAV.map((n, i) =>
@@ -60,6 +75,11 @@ export function App() {
             ) : <hr key={i} />,
           )}
         </nav>
+        <button type="button" className="theme-toggle" aria-pressed={theme === "dark"}
+          onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+          <span className="switch" role="presentation" aria-checked={theme === "dark"}><span /></span>
+          Night vision
+        </button>
       </aside>
       <main className="main">
         <Page route={route} />

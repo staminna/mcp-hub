@@ -26,6 +26,7 @@ export interface SerializedServer {
   cwd?: string;
   url?: string;
   env?: Record<string, string>;
+  headers?: Record<string, string>;
   disabled?: boolean;
   disabledTools?: string[];
   [key: string]: unknown;
@@ -74,6 +75,8 @@ export abstract class TargetAdapter {
       if (server.cwd) s.cwd = server.cwd;
     } else {
       if (server.url) s.url = server.url;
+      // Headers only mean something to a server reached by URL
+      if (server.headers && Object.keys(server.headers).length > 0) s.headers = server.headers;
     }
     if (server.env && Object.keys(server.env).length > 0) s.env = server.env;
     if (server.disabled) s.disabled = true;
@@ -92,6 +95,11 @@ export abstract class TargetAdapter {
     } else if (s.url) {
       server.transport = "streamable-http";
       server.url = s.url;
+      if (s.headers && typeof s.headers === "object") {
+        // Left out, a later sync would write the server back without its key
+        const text = Object.entries(s.headers).filter(([, v]) => typeof v === "string");
+        if (text.length > 0) server.headers = Object.fromEntries(text);
+      }
     }
     if (s.env) server.env = s.env as Record<string, string>;
     server.disabled = !!s.disabled;

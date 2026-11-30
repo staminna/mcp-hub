@@ -13,7 +13,7 @@ const INIT_REQUEST = JSON.stringify({
   params: {
     protocolVersion: "2024-11-05",
     capabilities: {},
-    clientInfo: { name: "mcp-hub", version: "1.0.0" },
+    clientInfo: { name: "meshora", version: "1.2.0" },
   },
 });
 
@@ -133,6 +133,7 @@ async function checkHttp(server: McpServer, timeoutMs: number): Promise<HealthRe
     const response = await fetch(server.url, {
       method: "POST",
       headers: {
+        ...server.headers, // the server's own (a key, say), already filled in from .env
         "Content-Type": "application/json",
         Accept: "application/json, text/event-stream",
       },

@@ -1,7 +1,7 @@
 import { type HubConfig, type McpServer } from "../types.js";
 
 /**
- * Resolve ${VAR} references in a server's env values and args.
+ * Resolve ${VAR} references in a server's env values, headers and args.
  * Returns the resolved server plus any variable names that couldn't be found —
  * callers must not write a server with missing vars (it would get a literal
  * "${VAR}" placeholder instead of the real secret).
@@ -27,19 +27,23 @@ export function resolveServer(
       Object.entries(server.env).map(([k, v]) => [k, resolve(v)])
     );
   }
+  if (server.headers) {
+    resolved.headers = Object.fromEntries(
+      Object.entries(server.headers).map(([k, v]) => [k, resolve(v)])
+    );
+  }
   if (server.args) resolved.args = server.args.map(resolve);
   return { server: resolved, missing: [...missing] };
 }
 
-/** Detect literal tokens in server env that should be extracted to .env */
+/** Detect literal tokens in a server's env (or its headers) that should be extracted to .env */
 export function detectSecrets(
-  server: McpServer
+  server: McpServer,
+  field: "env" | "headers" = "env"
 ): Array<{ key: string; value: string }> {
-  if (!server.env) return [];
-
   const secrets: Array<{ key: string; value: string }> = [];
 
-  for (const [key, value] of Object.entries(server.env)) {
+  for (const [key, value] of Object.entries(server[field] ?? {})) {
     // Skip values that are already variable references. (Not VAR_PATTERN.test:
     // a /g regex keeps lastIndex between calls and gives alternating results.)
     if (value.includes("${")) continue;
@@ -50,7 +54,7 @@ export function detectSecrets(
 
     // Heuristic: long alphanumeric strings, or keys containing TOKEN/KEY/SECRET/PASSWORD
     const isSecretKey =
-      /token|key|secret|password|api_key|apikey|auth/i.test(key);
+      /token|key|secret|password|api_key|apikey|auth|cookie/i.test(key);
     const isLongValue = value.length > 20 && /^[A-Za-z0-9_\-+=/.]+$/.test(value);
 
     if (isSecretKey || isLongValue) {
@@ -61,7 +65,7 @@ export function detectSecrets(
   return secrets;
 }
 
-/** Extract detected secrets from server env into ${VAR} references */
+/** Extract detected secrets from server env and headers into ${VAR} references */
 export function extractSecrets(
   config: HubConfig
 ): {
@@ -70,19 +74,22 @@ export function extractSecrets(
 } {
   const extracted: Record<string, string> = {};
   const servers = config.servers.map((server) => {
-    if (!server.env) return server;
+    let out = server;
+    for (const field of ["env", "headers"] as const) {
+      const secrets = detectSecrets(server, field);
+      if (secrets.length === 0) continue;
 
-    const secrets = detectSecrets(server);
-    if (secrets.length === 0) return server;
-
-    const newEnv = { ...server.env };
-    for (const { key, value } of secrets) {
-      const envVarName = `${server.id.toUpperCase().replace(/-/g, "_")}_${key}`;
-      extracted[envVarName] = value;
-      newEnv[key] = `\${${envVarName}}`;
+      const values = { ...server[field] };
+      for (const { key, value } of secrets) {
+        // A header name isn't a variable name: "x-api-key" → X_API_KEY
+        const suffix = field === "env" ? key : key.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+        const envVarName = `${server.id.toUpperCase().replace(/-/g, "_")}_${suffix}`;
+        extracted[envVarName] = value;
+        values[key] = `\${${envVarName}}`;
+      }
+      out = { ...out, [field]: values };
     }
-
-    return { ...server, env: newEnv };
+    return out;
   });
 
   return { config: { ...config, servers }, extracted };
@@ -92,7 +99,7 @@ export interface SecretVar {
   name: string;
   /** Where the value comes from at sync time, or "missing". Never the value itself. */
   source: "env-file" | "environment" | "missing";
-  /** Hub servers whose env or args reference ${name}. */
+  /** Hub servers whose env, headers or args reference ${name}. */
   usedBy: string[];
 }
 
@@ -102,7 +109,7 @@ export const VAR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 export function listSecretVars(config: HubConfig, envFile: Record<string, string>): SecretVar[] {
   const usedBy = new Map<string, Set<string>>();
   for (const s of config.servers) {
-    for (const v of [...Object.values(s.env ?? {}), ...(s.args ?? [])]) {
+    for (const v of [...Object.values(s.env ?? {}), ...Object.values(s.headers ?? {}), ...(s.args ?? [])]) {
       for (const [, name] of v.matchAll(/\$\{([^}]+)\}/g)) {
         if (!usedBy.has(name)) usedBy.set(name, new Set());
         usedBy.get(name)!.add(s.id);

@@ -9,9 +9,19 @@ dist/
 
 # Your real server list (hosts, paths) stays local — see mcp-hub.example.json
 mcp-hub.json
+# Claude Code's local settings and permissions for this project
+.claude/
+# Team chat: your agents, the #team history and the agents' work folders
+/agents.json
+/chat/
+/workspaces/
+
 # Stray state files written by other tools
 registered_agents.json
 task_agent_mapping.json
 
 # Test coverage reports
 coverage/
+
+# Downloads the browser saves into the project (e.g. the X-ray card)
+assets/

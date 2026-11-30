@@ -23,7 +23,8 @@ function parseJson(text: string): unknown {
 
 function toServer(name: string, raw: Record<string, unknown>): PastedServer {
   const url = (raw.url ?? raw.serverUrl ?? raw.httpUrl) as string | undefined;
-  const env = isObj(raw.env) ? Object.fromEntries(Object.entries(raw.env).map(([k, v]) => [k, String(v)])) : undefined;
+  const text = (v: unknown) => (isObj(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)])) : undefined);
+  const env = text(raw.env);
   const common = { name, env, disabled: raw.disabled === true ? true : undefined, targets: "*" as const };
   if (typeof raw.command === "string") {
     return {
@@ -35,7 +36,7 @@ function toServer(name: string, raw: Record<string, unknown>): PastedServer {
     };
   }
   if (typeof url === "string") {
-    return { ...common, transport: raw.type === "sse" || raw.transport === "sse" ? "sse" : "streamable-http", url };
+    return { ...common, transport: raw.type === "sse" || raw.transport === "sse" ? "sse" : "streamable-http", url, headers: text(raw.headers) };
   }
   throw new Error(`"${name}" has neither a command nor a url.`);
 }

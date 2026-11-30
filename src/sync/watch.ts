@@ -16,7 +16,7 @@ export const isWatched = (file: string | Buffer | null) => WATCHED.has(String(fi
 
 /**
  * - review: work out what a sync would change and say so; write nothing. You apply it
- *   from the dashboard's Changes page or `mcp-hub sync`, as before.
+ *   from the dashboard's Changes page or `meshora sync`, as before.
  * - auto: sync right away, but only once the config validates.
  * Either way, every server a sync would add or change is health-checked first, so a
  * rejected token (HTTP 401) or a command that won't start shows up before it's written.
@@ -94,7 +94,7 @@ export function watchConfig({
 
     if (mode === "review") {
       const warn = problems.length ? chalk.yellow(`\n    looks unfinished: ${problems.join("; ")}`) : "";
-      return log(`  config changed, not written yet: ${summarize(preview)}${healthLine}\n    review on ${reviewAt}, then sync there or run mcp-hub sync${warn}`);
+      return log(`  config changed, not written yet: ${summarize(preview)}${healthLine}\n    review on ${reviewAt}, then sync there or run meshora sync${warn}`);
     }
 
     // auto: write everything except servers that failed their check (sync never removes,

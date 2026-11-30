@@ -3,10 +3,21 @@ import type {
   HealthResult,
   SyncResult,
   DiscoveryResult,
+  NpmPage,
+  RegistryPage,
+  SkillRepo,
+  RepoSkill,
   TargetName,
+  XrayReport,
+  XrayServer,
+  XrayEditor,
+  XrayRisk,
+  XrayCost,
+  UpdateItem,
+  UpdateEvent,
 } from "../../src/types.ts";
 
-export type { McpServer, HealthResult, SyncResult, DiscoveryResult, TargetName };
+export type { McpServer, HealthResult, SyncResult, DiscoveryResult, NpmPage, RegistryPage, SkillRepo, RepoSkill, TargetName, XrayReport, XrayServer, XrayEditor, XrayRisk, XrayCost, UpdateItem, UpdateEvent };
 
 export interface TargetInfo {
   name: TargetName;
@@ -34,6 +45,8 @@ export interface SkillEntry {
   id: string;
   source: string;
   path: string;
+  /** The path with ~ for home, for showing */
+  shortPath?: string;
   name: string;
   description: string;
 }
@@ -43,6 +56,7 @@ export interface MemoryEntry {
   projectDir: string;
   file: string;
   path: string;
+  shortPath?: string;
   name: string;
   description: string;
   type?: string;
@@ -66,6 +80,66 @@ export interface MarkdownFile {
 }
 
 export type NewServer = Partial<McpServer> & { name: string };
+
+/** A dedicated Claude agent in #team. `servers` are hub server ids. */
+export interface Agent {
+  id: string;
+  name: string;
+  instructions: string;
+  servers: string[];
+  cwd: string;
+  allowedTools: string[];
+  canDelegate: boolean;
+  sessionId?: string;
+  running?: boolean;
+  usage?: { tasks: number; inputTokens: number; outputTokens: number; costUsd: number; context: number };
+}
+export type NewAgent = Partial<Omit<Agent, "id">> & { name: string };
+
+export interface ChatMessage {
+  id: string;
+  at: string;
+  from: string;
+  kind: "text" | "task" | "approval" | "error";
+  text: string;
+  taskId?: string;
+  by?: string;
+  tool?: string;
+  input?: string;
+  status?: "running" | "done" | "failed" | "stopped" | "pending" | "allowed" | "denied";
+}
+
+/** A folder the team works in: the hub's own and each agent's, with its git state. */
+export interface Project {
+  path: string;
+  shortPath: string;
+  name: string;
+  agents: string[];
+  hub: boolean;
+  git: null | {
+    branch: string;
+    branches: string[];
+    changes: number;
+    upstream?: string;
+    ahead: number;
+    behind: number;
+    lastCommit?: { hash: string; subject: string; when: string };
+    repo?: string;
+  };
+}
+
+export interface GitHubStatus { connected: boolean; login?: string; source?: ".env" | "environment" | "gh"; error?: string }
+export interface GitHubRepo { fullName: string; description: string; defaultBranch: string; private: boolean; url: string; openIssues: number }
+export interface Issue {
+  number: number; title: string; body: string; state: string; author: string; labels: string[];
+  comments: number; createdAt: string; updatedAt: string; url: string;
+}
+export interface PullRequest extends Issue {
+  draft: boolean; merged: boolean; head: string; base: string;
+  mergeable?: boolean | null; mergeableState?: string; additions?: number; deletions?: number; changedFiles?: number;
+}
+export interface Comment { id: number; author: string; body: string; createdAt: string }
+export type ItemState = "open" | "closed" | "all";
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
@@ -106,10 +180,11 @@ export const api = {
   syncAll: () => request<SyncResult[]>("POST", "/api/sync/all"),
   diff: () => request<{ targets: TargetDiff[] }>("GET", "/api/sync/diff"),
 
-  discoverNpm: (query: string) =>
-    request<DiscoveryResult[]>("GET", `/api/discover/npm?q=${q(query)}`),
+  discoverNpm: (query: string, page = 1) =>
+    request<NpmPage>("GET", `/api/discover/npm?q=${q(query)}&page=${page}`),
+  discoverOfficial: (query: string, cursor?: string) =>
+    request<RegistryPage>("GET", `/api/discover/official?q=${q(query)}${cursor ? `&cursor=${q(cursor)}` : ""}`),
   discoverRunning: () => request<DiscoveryResult[]>("GET", "/api/discover/running"),
-  discoverRegistry: () => request<DiscoveryResult[]>("GET", "/api/discover/registry"),
 
   importFrom: (target: TargetName) => request<{ logs: string[] }>("POST", `/api/import/${target}`),
 
@@ -123,6 +198,68 @@ export const api = {
     request<MarkdownFile>("GET", `/api/${kind}/file?path=${q(path)}`),
   saveContent: (kind: ContentKind, path: string, content: string) =>
     request<{ ok: true }>("PUT", `/api/${kind}/file`, { path, content }),
+
+  xray: () => request<XrayReport>("GET", "/api/xray"),
+  xrayCost: () => request<Record<string, XrayCost>>("POST", "/api/xray/cost"),
+  secureFile: (editor: TargetName) => request<{ ok: true }>("POST", "/api/xray/secure-file", { editor }),
+  moveKeys: () => request<{ moved: string[] }>("POST", "/api/xray/move-keys"),
+  moveProjectKeys: (path: string) =>
+    request<{ moved: string[]; envPath: string; tracked: boolean; note: string }>("POST", "/api/xray/move-project-keys", { path }),
+
+  checkUpdates: () => request<UpdateItem[]>("GET", "/api/update"),
+  /** Run the updates; each event arrives as the server reaches it. */
+  runUpdates: async (ids: string[], onEvent: (e: UpdateEvent) => void): Promise<void> => {
+    const res = await fetch("/api/update", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) });
+    if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      text += decoder.decode(value, { stream: !done });
+      const events = text.split("\n\n");
+      text = events.pop()!;
+      for (const e of events) if (e.startsWith("data: ")) onEvent(JSON.parse(e.slice(6)));
+      if (done) return;
+    }
+  },
+
+  agents: () => request<Agent[]>("GET", "/api/agents"),
+  createAgent: (a: NewAgent) => request<Agent>("POST", "/api/agents", a),
+  updateAgent: (id: string, a: Partial<Agent> & { resetMemory?: boolean }) => request<Agent>("PUT", `/api/agents/${q(id)}`, a),
+  deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${q(id)}`),
+  forgetAgent: (id: string) => request<{ removed: number }>("POST", `/api/agents/${q(id)}/forget`),
+  newChat: () => request<{ ok: true }>("POST", "/api/chat/new"),
+
+  projects: () => request<Project[]>("GET", "/api/projects"),
+  githubStatus: () => request<GitHubStatus>("GET", "/api/github/status"),
+  repo: (repo: string) => request<GitHubRepo>("GET", `/api/github/repos/${repo}`),
+  branches: (repo: string) => request<string[]>("GET", `/api/github/repos/${repo}/branches`),
+  issues: (repo: string, state: ItemState = "open") => request<Issue[]>("GET", `/api/github/repos/${repo}/issues?state=${state}`),
+  createIssue: (repo: string, i: { title: string; body?: string }) => request<Issue>("POST", `/api/github/repos/${repo}/issues`, i),
+  updateIssue: (repo: string, n: number, i: { title?: string; body?: string; state?: "open" | "closed" }) =>
+    request<Issue>("PATCH", `/api/github/repos/${repo}/issues/${n}`, i),
+  deleteIssue: (repo: string, n: number) => request<void>("DELETE", `/api/github/repos/${repo}/issues/${n}`),
+  comments: (repo: string, n: number) => request<Comment[]>("GET", `/api/github/repos/${repo}/issues/${n}/comments`),
+  comment: (repo: string, n: number, body: string) => request<Comment>("POST", `/api/github/repos/${repo}/issues/${n}/comments`, { body }),
+  pulls: (repo: string, state: ItemState = "open") => request<PullRequest[]>("GET", `/api/github/repos/${repo}/pulls?state=${state}`),
+  pull: (repo: string, n: number) => request<PullRequest>("GET", `/api/github/repos/${repo}/pulls/${n}`),
+  createPull: (repo: string, p: { title: string; head: string; base: string; body?: string; draft?: boolean }) =>
+    request<PullRequest>("POST", `/api/github/repos/${repo}/pulls`, p),
+  updatePull: (repo: string, n: number, p: { title?: string; body?: string; state?: "open" | "closed"; base?: string }) =>
+    request<PullRequest>("PATCH", `/api/github/repos/${repo}/pulls/${n}`, p),
+  merge: (repo: string, n: number, method: "merge" | "squash" | "rebase") =>
+    request<{ merged: boolean; message: string; sha: string }>("PUT", `/api/github/repos/${repo}/pulls/${n}/merge`, { method }),
+  chat: () => request<ChatMessage[]>("GET", "/api/chat"),
+  say: (text: string) => request<{ message: ChatMessage; started: string[] }>("POST", "/api/chat", { text }),
+  decide: (id: string, decision: "allow" | "deny" | "always") =>
+    request<{ ok: true }>("POST", `/api/chat/approvals/${q(id)}`, { decision }),
+  stopTask: (id: string) => request<{ ok: true }>("POST", `/api/chat/tasks/${q(id)}/stop`),
+
+  skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
+  repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),
+  installSkill: (repo: string, id: string) =>
+    request<{ id: string; path: string; files: number }>("POST", "/api/skill-repos/install", { repo, id }),
 };
 
 /** Which targets a server syncs to, given the list of all targets. */

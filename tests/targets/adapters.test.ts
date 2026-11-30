@@ -1,17 +1,23 @@
 import { describe, it, expect, beforeEach } from "vitest";
-import { getAdapter, getAllAdapters, getTargetNames } from "../../src/targets/registry.js";
+import { getAdapter, getAllAdapters, getTargetNames, isTargetName, RETIRED_TARGETS } from "../../src/targets/registry.js";
 import { parseExistingJson } from "../../src/targets/base.js";
 import { type TargetName } from "../../src/types.js";
 import { server, write, read, readJson, remove } from "../helpers.js";
 
 const JSON_TARGETS: TargetName[] = [
-  "claude-code", "claude-mcp", "claude-settings", "windsurf", "cursor", "gemini", "unity",
+  "claude-code", "claude-mcp", "claude-settings", "windsurf", "cursor", "gemini",
 ];
 
 describe("registry", () => {
   it("knows every target", () => {
-    expect(getTargetNames()).toHaveLength(10);
+    expect(getTargetNames()).toEqual([
+      "claude-code", "claude-mcp", "claude-desktop", "claude-settings", "vscode", "windsurf", "cursor", "gemini",
+    ]);
     expect(getAllAdapters().map((a) => a.name)).toEqual(getTargetNames());
+  });
+  it("lists only apps that read a server list: Docker MCP and Unity MCP are servers, not editors", () => {
+    expect(RETIRED_TARGETS).toEqual(["docker", "unity"]);
+    for (const name of RETIRED_TARGETS) expect(isTargetName(name)).toBe(false);
   });
   it("rejects unknown targets", () => {
     expect(() => getAdapter("nope" as TargetName)).toThrow("Unknown target: nope");
@@ -86,6 +92,25 @@ describe("TargetAdapter server conversion", () => {
     expect(a.toSerializedServer(server({ transport: "sse", url: "http://x", command: "ignored" }))).toEqual({ url: "http://x" });
     expect(a.toSerializedServer(server({ transport: "sse", url: undefined }))).toEqual({});
   });
+  it("writes a remote server's headers next to its url, and no headers for a command", () => {
+    const headers = { Authorization: "Bearer k" };
+    expect(a.toSerializedServer(server({ transport: "streamable-http", url: "https://x/mcp", headers }))).toEqual({ url: "https://x/mcp", headers });
+    expect(a.toSerializedServer(server({ transport: "sse", url: "https://x/sse", headers: {} }))).toEqual({ url: "https://x/sse" });
+    expect(a.toSerializedServer(server({ headers }))).toEqual({ command: "node", args: ["server.js"] });
+    expect(getAdapter("vscode").toSerializedServer(server({ transport: "streamable-http", url: "https://x/mcp", headers })))
+      .toEqual({ type: "http", url: "https://x/mcp", headers });
+    expect(getAdapter("claude-code").toSerializedServer(server({ transport: "sse", url: "https://x/sse", headers })))
+      .toEqual({ type: "sse", url: "https://x/sse", headers });
+  });
+  it("reads an editor's headers back, text values only", () => {
+    const read = (headers: unknown) => a.fromSerializedServer("r", { url: "https://r", headers } as never).headers;
+    expect(read({ Authorization: "Bearer k", "X-Count": 3, "X-Team": "a" })).toEqual({ Authorization: "Bearer k", "X-Team": "a" });
+    expect(read({ "X-Count": 3 })).toBeUndefined();
+    expect(read("Authorization: k")).toBeUndefined();
+    expect(read(undefined)).toBeUndefined();
+    // a command has no headers, whatever the editor's entry says
+    expect(a.fromSerializedServer("c", { command: "c", headers: { A: "b" } }).headers).toBeUndefined();
+  });
   it("converts back to hub servers", () => {
     expect(a.fromSerializedServer("x", { command: "c", args: ["a"], cwd: "/d", env: { E: "1" }, disabled: true, disabledTools: ["t"] }))
       .toEqual({ id: "x", name: "x", transport: "stdio", command: "c", args: ["a"], cwd: "/d", env: { E: "1" }, disabled: true, disabledTools: ["t"] });
@@ -117,47 +142,5 @@ describe("vscode adapter", () => {
     expect([...adapter.deserialize(JSON.stringify({ mcpServers: { a: {} } })).keys()]).toEqual(["a"]);
     expect([...adapter.deserialize(JSON.stringify({ mcp: { servers: { b: {} } } })).keys()]).toEqual(["b"]);
     expect(adapter.deserialize("{}").size).toBe(0);
-  });
-});
-
-describe("docker adapter (YAML)", () => {
-  const adapter = getAdapter("docker");
-  beforeEach(() => remove(adapter.configPath));
-
-  it("round-trips servers and keeps other keys", async () => {
-    write(adapter.configPath, "registry: local\nmcpServers:\n  theirs:\n    command: t\n");
-    await adapter.merge([server({ id: "ours", env: { K: "v: with colon" } })]);
-    const servers = await adapter.read();
-    expect(servers.get("theirs")).toEqual({ command: "t" });
-    expect(servers.get("ours")).toEqual({ command: "node", args: ["server.js"], env: { K: "v: with colon" } });
-    expect(read(adapter.configPath)).toContain("registry: local");
-  });
-
-  it("reads and writes the legacy servers key", async () => {
-    write(adapter.configPath, "servers:\n  old:\n    command: o\n");
-    expect([...(await adapter.read()).keys()]).toEqual(["old"]);
-    await adapter.merge([server({ id: "n" })]);
-    expect(read(adapter.configPath)).not.toContain("mcpServers");
-  });
-
-  it("creates a new file, and treats empty or blank YAML as empty", async () => {
-    expect(adapter.deserialize("").size).toBe(0);
-    expect(adapter.deserialize("# just a comment\n").size).toBe(0);
-    await adapter.merge([server()]);
-    expect(read(adapter.configPath)).toMatch(/^mcpServers:/);
-  });
-
-  it("refuses Docker's own per-server settings file instead of overwriting it", async () => {
-    const original = "git:\n  foo: 1\ndart:\n  bar: 2\n";
-    write(adapter.configPath, original);
-    expect((await adapter.read()).size).toBe(0);
-    await expect(adapter.merge([server()])).rejects.toThrow("has no server list");
-    expect(read(adapter.configPath)).toBe(original);
-  });
-
-  it("refuses invalid YAML and non-mappings", () => {
-    expect(() => adapter.deserialize("a: [unclosed")).toThrow("isn't valid YAML");
-    expect(() => adapter.deserialize("- a\n- b\n")).toThrow("isn't a YAML mapping");
-    expect(() => adapter.deserialize("just text")).toThrow("isn't a YAML mapping");
   });
 });

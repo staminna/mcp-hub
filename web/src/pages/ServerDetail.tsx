@@ -62,6 +62,7 @@ export function ServerDetail({ id }: { id: string }) {
   const allNames = targets.data.map((t) => t.name);
   const to = serverTargets(s, allNames);
   const env = Object.entries(s.env ?? {});
+  const headers = Object.entries(s.headers ?? {});
   const json = JSON.stringify(s, null, 2);
 
   return (
@@ -101,6 +102,23 @@ export function ServerDetail({ id }: { id: string }) {
               {to.length === 0 && <span className="muted">No editors</span>}
             </dd>
           </dl>
+
+          {headers.length > 0 && (
+            <>
+              <h2 className="panel-title">Headers</h2>
+              <dl className="env">
+                {headers.map(([k, v]) => (
+                  <div key={k} className="env-row">
+                    <dt className="mono">{k}</dt>
+                    <dd className="mono wrap">
+                      {v}
+                      {v.includes("${") && <span className="muted"> (filled in from .env at sync; <a href="#/secrets">manage secrets</a>)</span>}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
 
           <h2 className="panel-title">Environment</h2>
           {env.length === 0 ? (

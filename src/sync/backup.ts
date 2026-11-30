@@ -1,15 +1,14 @@
 import { readFile, mkdir, chmod } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
-import { type TargetName } from "../types.js";
 import { writeFilePrivate } from "../fs/private.js";
 
 /**
- * Copy an editor config into <backupDir>/<target>/<timestamp>. Backups hold
+ * Copy an editor config into <backupDir>/<target>/<timestamp> (target: an editor, or "projects"). Backups hold
  * real tokens, so the copy is 0600 and the folders are (re)set to 0700.
  */
 export async function createBackup(
-  targetName: TargetName,
+  targetName: string,
   configPath: string,
   backupDir: string
 ): Promise<string | null> {

@@ -6,13 +6,15 @@ const mocks = vi.hoisted(() => ({
   serve: vi.fn(async () => ({})),
   ssh: vi.fn(async (): Promise<string> => "ssh ok"),
   k8s: vi.fn(async (): Promise<string> => "k8s ok"),
-  npm: vi.fn(async () => [] as unknown[]),
+  npm: vi.fn(async (_query?: string) => ({ results: [] as unknown[] })),
+  official: vi.fn(async (_query?: string) => ({ results: [] as unknown[] })),
   running: vi.fn(async () => [] as unknown[]),
 }));
 vi.mock("../src/cli/commands/serve.js", () => ({ serveCommand: mocks.serve }));
 vi.mock("../src/deploy/ssh.js", () => ({ deployViaSSH: mocks.ssh }));
 vi.mock("../src/deploy/kubernetes.js", () => ({ deployToK8s: mocks.k8s }));
 vi.mock("../src/discovery/npm.js", () => ({ searchNpm: mocks.npm }));
+vi.mock("../src/discovery/official.js", () => ({ searchOfficialRegistry: mocks.official }));
 vi.mock("../src/discovery/process.js", () => ({ findRunningMcpProcesses: mocks.running }));
 
 import { createCLI } from "../src/cli/index.js";
@@ -179,6 +181,20 @@ describe("sync and diff", () => {
 });
 
 describe("import", () => {
+  it("keeps a remote server's headers, with the key moved to .env", async () => {
+    write(cursor.configPath, { mcpServers: { Acme: { url: "https://acme.example/mcp", headers: { Authorization: "Bearer tok_abcdefgh", Accept: "application/json" } } } });
+    const out = await cli("import", "--from", "cursor");
+    expect(out).toMatch(/moved 1 secret\(s\) to .env: ACME_AUTHORIZATION/);
+    expect((await loadConfig()).servers.find((x) => x.id === "acme")).toMatchObject({
+      transport: "streamable-http", url: "https://acme.example/mcp",
+      headers: { Authorization: "${ACME_AUTHORIZATION}", Accept: "application/json" },
+    });
+    expect(read(HUB_ENV_PATH)).toContain("ACME_AUTHORIZATION=Bearer tok_abcdefgh");
+    // a sync straight after writes the same entry back: the editor doesn't lose its key
+    await cli("sync", "--target", "cursor");
+    expect(readJson(cursor.configPath).mcpServers.Acme).toEqual({ url: "https://acme.example/mcp", headers: { Authorization: "Bearer tok_abcdefgh", Accept: "application/json" } });
+  });
+
   it("imports new servers, moves secrets to .env, and skips existing ones", async () => {
     // Windsurf is read before Cursor
     write(getAdapter("windsurf").configPath, { mcpServers: {
@@ -266,17 +282,46 @@ describe("health", () => {
 });
 
 describe("discover", () => {
-  it("shows the registry by default", async () => {
-    expect(await cli("discover")).toMatch(/Popular MCP servers:[\s\S]*server-filesystem[\s\S]*\$ npx -y/);
+  it("lists the official MCP Registry by default, with how each server is started", async () => {
+    mocks.official.mockResolvedValueOnce({ results: [
+      { name: "io.github.acme/weather", description: "Weather", command: "uvx", args: ["weather-mcp"] },
+      { name: "com.acme/remote", url: "https://acme.example/mcp" },
+      { name: "com.acme/bare", command: "acme" },
+      { name: "com.acme/manual" },
+    ] });
+    const out = await cli("discover", "acme");
+    expect(mocks.official).toHaveBeenLastCalledWith("acme");
+    expect(out).toMatch(/MCP Registry:\n\s+io\.github\.acme\/weather\n\s+Weather\n\s+\$ uvx weather-mcp\n\s+com\.acme\/remote\n\s+https:\/\/acme\.example\/mcp\n\s+com\.acme\/bare\n\s+\$ acme\n\s+com\.acme\/manual\s*$/);
+    expect(out).not.toMatch(/Showing the first/);
+  });
+  it("shows the first 20 of a long list, and says when nothing matches or the registry is down", async () => {
+    mocks.official.mockResolvedValueOnce({ results: Array.from({ length: 100 }, (_, i) => ({ name: `acme/s-${i}` })) });
+    const many = await cli("discover");
+    expect(mocks.official).toHaveBeenLastCalledWith(undefined);
+    expect(many.match(/acme\/s-\d+/g)).toHaveLength(20);
+    expect(many).toMatch(/Showing the first 20\. Add a word to narrow it down/);
+    expect(await cli("discover", "zzz")).toMatch(/MCP Registry:\n\s+No servers found/);
+    mocks.official.mockRejectedValueOnce(new Error("Couldn't reach the MCP Registry"));
+    expect(await cli("discover")).toMatch(/MCP Registry:\n\s+Couldn't reach the MCP Registry/);
   });
   it("searches npm and running processes", async () => {
-    mocks.npm.mockResolvedValueOnce([{ name: "a", description: "x".repeat(100) }, { name: "b" }]);
+    mocks.npm.mockResolvedValueOnce({ results: [{ name: "a", description: "x".repeat(100) }, { name: "b" }] });
     mocks.running.mockResolvedValueOnce([{ name: "p", description: "Running process: p" }]);
     const out = await cli("discover", "--npm", "--running");
     expect(out).toMatch(/a\n\s+x{80}\n/);
     expect(out).toMatch(/p: Running process: p/);
     const none = await cli("discover", "--npm", "--running");
     expect(none).toMatch(/No packages found[\s\S]*No MCP processes found/);
+    // npm sends a full page of 250; the terminal shows the first 20
+    mocks.npm.mockResolvedValueOnce({ results: Array.from({ length: 250 }, (_, i) => ({ name: `pkg-${i}` })) });
+    const many = await cli("discover", "--npm");
+    expect(many.match(/pkg-\d+/g)).toHaveLength(20);
+    expect(many).toMatch(/pkg-19\n/);
+    expect(mocks.npm).toHaveBeenLastCalledWith(undefined); // npm's own default search
+    mocks.official.mockClear();
+    await cli("discover", "postgres", "--npm");
+    expect(mocks.npm).toHaveBeenLastCalledWith("postgres");
+    expect(mocks.official).not.toHaveBeenCalled(); // --npm searches npm instead of the registry
   });
 });
 

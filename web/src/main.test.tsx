@@ -8,6 +8,6 @@ describe("main", () => {
     installFakeApi();
     document.body.innerHTML = '<div id="root"></div>';
     await import("./main.tsx");
-    expect(await screen.findByText("MCP Hub")).toBeTruthy();
+    expect(await screen.findByText("Meshora")).toBeTruthy();
   });
 });

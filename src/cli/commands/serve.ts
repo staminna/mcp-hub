@@ -19,7 +19,7 @@ export function serveCommand({
 
   return new Promise((resolve, reject) => {
     const server = app.listen(port, host, () => {
-      console.log(chalk.green(`  MCP Hub dashboard running at http://localhost:${port}`));
+      console.log(chalk.green(`  Meshora dashboard running at http://localhost:${port}`));
       if (!local) {
         console.log(chalk.yellow(`  ! Listening on ${host}: anyone who can reach it can read and change your tokens.`));
       }

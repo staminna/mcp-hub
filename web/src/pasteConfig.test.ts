@@ -25,6 +25,10 @@ describe("parsePastedServers", () => {
     expect(parsePastedServers(`{"servers": {"v": {"serverUrl": "https://v"}}}`)[0]).toMatchObject({ name: "v", url: "https://v" });
     expect(parsePastedServers(`{"mcp": {"servers": {"g": {"httpUrl": "https://g", "transport": "sse"}}}}`)[0]).toMatchObject({ transport: "sse" });
     expect(parsePastedServers(`{"x": {"command": "npx", "args": "not-a-list"}}`)[0].args).toBeUndefined();
+    // a remote server's headers come along (the hub moves a key in them to .env when it's saved)
+    expect(parsePastedServers(`{"h": {"type": "http", "url": "https://h/mcp", "headers": {"Authorization": "Bearer k", "X-Count": 3}}}`)[0])
+      .toEqual({ name: "h", transport: "streamable-http", url: "https://h/mcp", headers: { Authorization: "Bearer k", "X-Count": "3" }, targets: "*" });
+    expect(parsePastedServers(`{"h": {"url": "https://h/mcp", "headers": "Authorization: k"}}`)[0].headers).toBeUndefined();
   });
 
   it("reads one unnamed server, leaving the name for the form", () => {

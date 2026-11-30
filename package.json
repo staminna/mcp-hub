@@ -1,22 +1,37 @@
 {
-  "name": "mcp-hub",
-  "version": "1.0.0",
-  "description": "Central MCP Server Manager — single source of truth for all IDE MCP configs",
+  "name": "meshora",
+  "version": "1.2.0",
+  "description": "Meshora — one list of MCP servers for every editor, plus a team of Claude agents",
   "type": "module",
   "bin": {
-    "mcp-hub": "./dist/index.js"
+    "meshora": "./dist/index.js"
+  },
+  "files": [
+    "dist",
+    "mcp-hub.example.json",
+    ".env.example"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/staminna/meshora.git"
   },
   "scripts": {
-    "build": "tsc && vite build --config web/vite.config.ts",
+    "build": "npm run clean && tsc && vite build --config web/vite.config.ts",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "dev:web": "vite --config web/vite.config.ts",
     "typecheck:web": "tsc -p web",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "prepublishOnly": "npm run build && npm test",
+    "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\""
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.332",
     "chalk": "^5.3.0",
     "commander": "^12.1.0",
     "express": "^4.21.0",
@@ -24,7 +39,8 @@
     "node-ssh": "^13.2.0",
     "ora": "^8.1.0",
     "table": "^6.8.2",
-    "yaml": "^2.5.0"
+    "yaml": "^2.5.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@testing-library/dom": "^10.4.2",

@@ -57,6 +57,7 @@ export async function importCommand(options: {
           cwd: partial.cwd,
           url: partial.url,
           env: partial.env,
+          headers: partial.headers,
           tags: [],
           disabled: !!partial.disabled,
           disabledTools: partial.disabledTools,
@@ -100,6 +101,6 @@ export async function importCommand(options: {
   if (local.length > 0) {
     console.log(chalk.yellow(`  ${local.length} project-scoped Claude Code server(s) not imported: ` +
       local.map((p) => `${p.id} (${p.project})`).join(", ")));
-    console.log(chalk.dim("  They'd become user-wide in the hub. Add one on purpose with: mcp-hub add <name> --url … or the dashboard's paste box"));
+    console.log(chalk.dim("  They'd become user-wide in the hub. Add one on purpose with: meshora add <name> --url … or the dashboard's paste box"));
   }
 }

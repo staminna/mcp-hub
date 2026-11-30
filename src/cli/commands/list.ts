@@ -27,7 +27,7 @@ export async function listCommand(options: {
   }
 
   if (servers.length === 0) {
-    console.log(chalk.dim("  No servers found. Run `mcp-hub import --all` to get started."));
+    console.log(chalk.dim("  No servers found. Run `meshora import --all` to get started."));
     return;
   }
 

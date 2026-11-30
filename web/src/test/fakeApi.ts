@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar } from "../api.ts";
+import type { Agent, ChatMessage, Comment, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -8,20 +8,41 @@ export interface FakeState {
   skills: SkillEntry[];
   memories: MemoryEntry[];
   files: Record<string, string>;
-  registry: DiscoveryResult[];
   npm: DiscoveryResult[];
+  /** Everything in the fake MCP Registry; the cursor is the index of the next page's first entry */
+  official: DiscoveryResult[];
+  /** How many results the fake npm search and MCP Registry give per page */
+  pageSize: number;
   running: DiscoveryResult[];
+  skillRepos: SkillRepo[];
+  repoSkills: Record<string, RepoSkill[]>;
+  xray: XrayReport;
+  /** What "Measure cost" answers */
+  xrayCosts: Record<string, XrayCost>;
+  updates: UpdateItem[];
+  /** Events POST /api/update streams; one event per chunk */
+  updateEvents: UpdateEvent[];
   health: Record<string, HealthResult>;
   sync: Record<string, Partial<SyncResult>>;
   importLogs: string[];
   secrets: SecretVar[];
+  agents: Agent[];
+  chat: ChatMessage[];
+  projects: Project[];
+  github: GitHubStatus;
+  ghRepo: GitHubRepo;
+  branches: string[];
+  issues: Issue[];
+  pulls: PullRequest[];
+  comments: Record<number, Comment[]>;
   /** Values written through the fake (the real API never returns them) */
   secretValues: Record<string, string>;
   /** "METHOD /path" (path without query) → forced failure */
   fail: Record<string, { status: number; body?: string }>;
   /** "METHOD /path" → promise to await before answering */
   delay: Record<string, Promise<void>>;
-  calls: { method: string; path: string; body?: unknown }[];
+  /** `query` is the raw "?a=b" part, left out when there is none */
+  calls: { method: string; path: string; body?: unknown; query?: string }[];
 }
 
 export const server = (o: Partial<McpServer> & { id: string }): McpServer => ({
@@ -37,6 +58,15 @@ export const server = (o: Partial<McpServer> & { id: string }): McpServer => ({
 
 export function defaultState(): FakeState {
   return {
+    agents: [],
+    chat: [],
+    projects: [],
+    github: { connected: false },
+    ghRepo: { fullName: "acme/app", description: "", defaultBranch: "main", private: false, url: "https://github.com/acme/app", openIssues: 1 },
+    branches: ["main", "feat/x"],
+    issues: [],
+    pulls: [],
+    comments: {},
     servers: [
       server({ id: "fetch", tags: ["web"], targets: ["claude-code", "cursor"] }),
       server({ id: "remote", transport: "streamable-http", command: undefined, args: undefined, url: "https://example.com/mcp", env: { TOKEN: "${REMOTE_TOKEN}", MODE: "fast" } }),
@@ -72,9 +102,54 @@ export function defaultState(): FakeState {
       "/m/MEMORY.md": "- [note](note.md)",
       "/m/note.md": "---\nname: note\n---\nNote body",
     },
-    registry: [{ name: "@modelcontextprotocol/server-filesystem", source: "registry", description: "Files" }],
     npm: [{ name: "postgres-mcp-server", source: "npm" }],
+    official: [{ name: "io.github.acme/weather-mcp", source: "official", description: "Weather", transport: "stdio", command: "uvx", args: ["weather-mcp"] }],
+    pageSize: 20,
+    skillRepos: [
+      { repo: "acme/skills", label: "Acme", description: "Acme's skills." },
+      { repo: "other/skills", label: "Other", description: "More skills." },
+    ],
+    repoSkills: {
+      "acme/skills": [
+        { id: "docx", repo: "acme/skills", dir: "skills/docx", name: "docx", description: "", files: 61, bytes: 1166158, installed: true },
+        { id: "pdf", repo: "acme/skills", dir: "skills/pdf", name: "pdf", description: "Work with PDF files", files: 12, bytes: 68603, installed: false },
+        { id: "xlsx", repo: "acme/skills", dir: "skills/office tools/xlsx", name: "xlsx", description: "Spreadsheets", files: 3, bytes: 200, installed: false },
+      ],
+      "other/skills": [],
+    },
     running: [{ name: "proc", source: "process", description: "Running process: node mcp.js" }],
+    xray: {
+      days: 30,
+      sessions: 1234,
+      servers: [
+        { id: "fetch", name: "fetch", editors: ["claude-code", "cursor"], inHub: true, calls: 1400, projects: 2, lastUsed: "2026-11-27" },
+        { id: "slow", name: "slow", editors: ["cursor"], inHub: true, calls: 0, projects: 0 },
+        { id: "theirs", name: "Theirs", editors: ["cursor"], inHub: false, calls: 0, projects: 0 },
+      ],
+      editors: [
+        { name: "claude-code", label: "Claude Code", path: "~/.claude.json", servers: 1, pending: 0, unmanaged: 0 },
+        { name: "cursor", label: "Cursor", path: "~/.cursor/mcp.json", servers: 3, pending: 2, unmanaged: 1 },
+      ],
+      risks: [
+        { kind: "open-file", path: "~/.cursor/mcp.json", editor: "cursor", keys: ["Theirs: headers.Authorization"] },
+        { kind: "hub-file", path: "~/hub/mcp-hub.json", keys: ["gh: env.GITHUB_TOKEN"] },
+        { kind: "project-file", path: "~/work/repo/.mcp.json", keys: ["a: env.A_TOKEN", "a: env.B_TOKEN"], tracked: true },
+      ],
+    },
+    xrayCosts: { fetch: { tools: 3, tokens: 1200 }, theirs: { tools: 40, tokens: 30500 }, slow: { error: "Timeout" } },
+    updates: [
+      { id: "ssh", name: "ssh", kind: "npm-pinned", package: "ssh-mcp", current: "2.18.0", latest: "2.29.0", action: "repin", inHub: true, running: 2 },
+      { id: "fetch", name: "fetch", kind: "uvx", package: "mcp-server-fetch", current: "1.0", latest: "1.1", action: "clear-uv-cache", inHub: true, running: 0 },
+      { id: "cached", name: "cached", kind: "npm", package: "cached", current: "1.0.0", latest: "2.0.0", action: "clear-npx-cache", inHub: true, running: 0 },
+      { id: "fine", name: "fine", kind: "npm", inHub: true, running: 0 },
+    ],
+    updateEvents: [
+      { type: "start", total: 3 },
+      { type: "step", index: 1, id: "ssh", ok: true, message: "2.18.0 → 2.29.0, 2 stopped" },
+      { type: "step", index: 2, id: "fetch", ok: false, message: "uv not found" },
+      { type: "step", index: 3, id: "cached", ok: true, message: "cache cleared, next start gets 2.0.0" },
+      { type: "done", updated: 2, failed: 1, stopped: 2, synced: true },
+    ],
     health: {},
     sync: {},
     importLogs: ["\x1b[32m  + fetch\x1b[39m", "1 imported"],
@@ -126,7 +201,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     const method = (init?.method ?? "GET").toUpperCase();
     const path = url.pathname;
     const body = init?.body ? JSON.parse(String(init.body)) : undefined;
-    st.calls.push({ method, path, body });
+    st.calls.push({ method, path, body, query: url.search || undefined });
     const key = `${method} ${path}`;
     if (key in st.delay) await st.delay[key];
     const f = st.fail[key];
@@ -158,6 +233,90 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
         return new Response(null, { status: 204 });
       }
     }
+    if (key === "GET /api/agents") return json(st.agents);
+    if (key === "POST /api/agents") {
+      const a: Agent = { id: body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: body.name, instructions: body.instructions ?? "",
+        servers: body.servers ?? [], cwd: body.cwd || "/hub/workspaces/x", allowedTools: [], canDelegate: Boolean(body.canDelegate) };
+      st.agents.push(a);
+      return json(a, 201);
+    }
+    if ((m = path.match(/^\/api\/agents\/([^/]+)\/forget$/)) && method === "POST") {
+      const id = decodeURIComponent(m[1]);
+      const a = st.agents.find((x) => x.id === id);
+      if (!a) return json({ error: `No agent @${id}` }, 404);
+      delete a.sessionId;
+      const before = st.chat.length;
+      st.chat = st.chat.filter((x) => x.from !== id && !(x.from === "you" && x.text.includes(`@${id}`)));
+      return json({ removed: before - st.chat.length });
+    }
+    if (key === "POST /api/chat/new") {
+      st.chat = [];
+      for (const a of st.agents) delete a.sessionId;
+      return json({ ok: true });
+    }
+    if ((m = path.match(/^\/api\/agents\/([^/]+)$/))) {
+      const id = decodeURIComponent(m[1]);
+      const i = st.agents.findIndex((a) => a.id === id);
+      if (i < 0) return json({ error: `No agent @${id}` }, 404);
+      if (method === "DELETE") { st.agents.splice(i, 1); return new Response(null, { status: 204 }); }
+      const { resetMemory, ...patch } = body;
+      st.agents[i] = { ...st.agents[i], ...patch };
+      if (resetMemory) delete st.agents[i].sessionId;
+      return json(st.agents[i]);
+    }
+    if (key === "GET /api/chat") return json(st.chat);
+    if (key === "POST /api/chat") {
+      const message: ChatMessage = { id: `m${st.chat.length + 1}`, at: "2026-11-30T12:00:00.000Z", from: "you", kind: "text", text: body.text };
+      st.chat.push(message);
+      const started = st.agents.filter((a) => body.text.includes(`@${a.id}`)).map((a) => a.id);
+      return json({ message, started }, 201);
+    }
+    if ((m = path.match(/^\/api\/chat\/approvals\/([^/]+)$/))) {
+      const msg = st.chat.find((x) => x.id === decodeURIComponent(m![1]));
+      if (!msg || msg.status !== "pending") return json({ error: "That request isn't waiting any more" }, 409);
+      msg.status = body.decision === "deny" ? "denied" : "allowed";
+      return json({ ok: true });
+    }
+    if ((m = path.match(/^\/api\/chat\/tasks\/([^/]+)\/stop$/))) {
+      const msg = st.chat.find((x) => x.id === decodeURIComponent(m![1]));
+      if (!msg || msg.status !== "running") return json({ error: "That task isn't running" }, 409);
+      msg.status = "stopped";
+      return json({ ok: true });
+    }
+    if (key === "GET /api/projects") return json(st.projects);
+    if (key === "GET /api/github/status") return json(st.github);
+    if ((m = path.match(/^\/api\/github\/repos\/([^/]+\/[^/]+)(\/.*)?$/))) {
+      const rest = m[2] ?? "";
+      const state = url.searchParams.get("state") ?? "open";
+      const pick = <T extends Issue>(list: T[]) => list.filter((i) => state === "all" || i.state === state);
+      let n: RegExpMatchArray | null;
+      if (rest === "") return json(st.ghRepo);
+      if (rest === "/branches") return json(st.branches);
+      if (rest === "/issues" && method === "GET") return json(pick(st.issues));
+      if (rest === "/pulls" && method === "GET") return json(pick(st.pulls));
+      const now = "2026-11-30T12:00:00.000Z";
+      const fresh = (number: number): Issue => ({ number, title: body.title, body: body.body ?? "", state: "open", author: "me", labels: [], comments: 0, createdAt: now, updatedAt: now, url: "" });
+      if (rest === "/issues" && method === "POST") { const i = fresh(100 + st.issues.length); st.issues.unshift(i); return json(i, 201); }
+      if (rest === "/pulls" && method === "POST") {
+        const p: PullRequest = { ...fresh(200 + st.pulls.length), draft: Boolean(body.draft), merged: false, head: body.head, base: body.base };
+        st.pulls.unshift(p);
+        return json(p, 201);
+      }
+      if ((n = rest.match(/^\/(issues|pulls)\/(\d+)(\/comments|\/merge)?$/))) {
+        const list: Issue[] = n[1] === "pulls" ? st.pulls : st.issues;
+        const num = Number(n[2]);
+        const item = list.find((i) => i.number === num);
+        if (n[3] === "/comments") {
+          if (method === "POST") { const c = { id: Date.now(), author: "me", body: body.body, createdAt: now }; (st.comments[num] ??= []).push(c); return json(c, 201); }
+          return json(st.comments[num] ?? []);
+        }
+        if (!item) return json({ error: "GitHub: Not Found" }, 404);
+        if (n[3] === "/merge") { Object.assign(item, { merged: true, state: "closed" }); return json({ merged: true, message: "Merged", sha: "abc" }); }
+        if (method === "PATCH") { Object.assign(item, body); return json(item); }
+        if (method === "DELETE") { list.splice(list.indexOf(item), 1); return new Response(null, { status: 204 }); }
+        return json(item);
+      }
+    }
     if (key === "GET /api/secrets") return json(st.secrets);
     if ((m = path.match(/^\/api\/secrets\/([^/]+)$/))) {
       const name = decodeURIComponent(m[1]);
@@ -181,9 +340,50 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if ((m = path.match(/^\/api\/targets\/([^/]+)\/sync$/))) return json(syncResult(st, m[1]));
     if (key === "POST /api/sync/all") return json(st.targets.filter((t) => t.enabled).map((t) => syncResult(st, t.name)));
     if (key === "GET /api/sync/diff") return json({ targets: st.diff });
-    if (key === "GET /api/discover/registry") return json(st.registry);
     if (key === "GET /api/discover/running") return json(st.running);
-    if (key === "GET /api/discover/npm") return json(st.npm);
+    if (key === "GET /api/discover/npm") {
+      const page = Number(url.searchParams.get("page") ?? 1);
+      return json({ results: st.npm.slice((page - 1) * st.pageSize, page * st.pageSize), total: st.npm.length, pageSize: st.pageSize });
+    }
+    if (key === "GET /api/discover/official") {
+      const from = Number(url.searchParams.get("cursor") ?? 0);
+      const hits = st.official.filter((r) => r.name.includes(url.searchParams.get("q") ?? ""));
+      const next = from + st.pageSize;
+      return json({ results: hits.slice(from, next), nextCursor: next < hits.length ? String(next) : undefined });
+    }
+    if (key === "GET /api/xray") return json(st.xray);
+    if (key === "POST /api/xray/cost") return json(st.xrayCosts);
+    if (key === "POST /api/xray/secure-file") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.editor !== body.editor) };
+      return json({ ok: true });
+    }
+    if (key === "POST /api/xray/move-keys") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.kind !== "hub-file") };
+      return json({ moved: ["GH_GITHUB_TOKEN"] });
+    }
+    if (key === "POST /api/xray/move-project-keys") {
+      st.xray = { ...st.xray, risks: st.xray.risks.filter((r) => r.path !== body.path) };
+      return json({ moved: ["A_A_TOKEN", "A_B_TOKEN"], envPath: "~/work/repo/.env", tracked: true, note: "Claude Code fills ${VAR} from the environment it starts in." });
+    }
+    if (key === "GET /api/update") return json(st.updates);
+    if (key === "POST /api/update") {
+      // one event per chunk, the last split in two, as a network may deliver it
+      const parts = st.updateEvents.map((e) => `data: ${JSON.stringify(e)}\n\n`);
+      const last = parts.pop()!;
+      parts.push(last.slice(0, 10), last.slice(10));
+      const enc = new TextEncoder();
+      return new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(enc.encode(p)); c.close(); } }), { headers: { "Content-Type": "text/event-stream" } });
+    }
+    if (key === "GET /api/skill-repos") return json(st.skillRepos);
+    if (key === "GET /api/skill-repos/skills") {
+      const list = st.repoSkills[url.searchParams.get("repo")!];
+      return list ? json(list) : json({ error: "Unknown skills repo" }, 400);
+    }
+    if (key === "POST /api/skill-repos/install") {
+      const s = st.repoSkills[body.repo].find((x) => x.id === body.id)!;
+      s.installed = true;
+      return json({ id: s.id, path: `~/.claude/skills/${s.id}`, files: s.files }, 201);
+    }
     if (path.startsWith("/api/import/")) return json({ logs: st.importLogs });
     if ((m = path.match(/^\/api\/(skills|memories)(\/file)?$/))) {
       if (!m[2]) return json(m[1] === "skills" ? st.skills : st.memories);

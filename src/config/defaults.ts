@@ -1,4 +1,5 @@
 import { type TargetConfig, type TargetName, type HubSettings } from "../types.js";
+import { existsSync } from "fs";
 import { homedir } from "os";
 import { join, dirname, resolve } from "path";
 import { fileURLToPath } from "url";
@@ -56,18 +57,6 @@ export const TARGET_CONFIGS: Record<TargetName, TargetConfig> = {
     configPath: join(home, ".gemini", "settings.json"),
     format: "json",
   },
-  docker: {
-    name: "docker",
-    displayName: "Docker MCP",
-    configPath: join(home, ".docker", "mcp", "config.yaml"),
-    format: "yaml",
-  },
-  unity: {
-    name: "unity",
-    displayName: "Unity MCP",
-    configPath: join(home, ".unity-mcp", "config.json"),
-    format: "json",
-  },
 };
 
 export const DEFAULT_HUB_SETTINGS: HubSettings = {
@@ -77,11 +66,18 @@ export const DEFAULT_HUB_SETTINGS: HubSettings = {
   disabledTargets: [],
 };
 
-// Hub home: MCP_HUB_HOME if set, otherwise the project root
-// (this file lives in src/config/ or dist/config/, two levels below the root).
-export const HUB_HOME =
-  process.env.MCP_HUB_HOME ??
-  resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+/**
+ * Where the hub keeps mcp-hub.json and .env: MCP_HUB_HOME if set; the project folder when
+ * running from a clone (it has src/); otherwise ~/.mcp-hub, so a package installed from
+ * npm keeps its data when it's updated.
+ */
+export function hubHome(fromEnv: string | undefined, root: string, homeDir = home): string {
+  if (fromEnv) return fromEnv;
+  return existsSync(join(root, "src")) ? root : join(homeDir, ".mcp-hub");
+}
+
+// This file lives in src/config/ or dist/config/, two levels below the project root
+export const HUB_HOME = hubHome(process.env.MCP_HUB_HOME, resolve(dirname(fileURLToPath(import.meta.url)), "..", ".."));
 
 export const HUB_CONFIG_PATH = join(HUB_HOME, "mcp-hub.json");
 export const HUB_ENV_PATH = join(HUB_HOME, ".env");

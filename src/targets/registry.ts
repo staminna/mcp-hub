@@ -8,9 +8,9 @@ import { VscodeAdapter } from "./vscode.js";
 import { WindsurfAdapter } from "./windsurf.js";
 import { CursorAdapter } from "./cursor.js";
 import { GeminiAdapter } from "./gemini.js";
-import { DockerAdapter } from "./docker.js";
-import { UnityAdapter } from "./unity.js";
 
+// Only apps that read a list of MCP servers from a file belong here. Docker MCP and
+// Unity MCP were listed once, but they are MCP servers themselves (rows, not columns).
 const adapters: Record<TargetName, () => TargetAdapter> = {
   "claude-code": () => new ClaudeCodeAdapter(),
   "claude-mcp": () => new ClaudeMcpAdapter(),
@@ -20,9 +20,10 @@ const adapters: Record<TargetName, () => TargetAdapter> = {
   windsurf: () => new WindsurfAdapter(),
   cursor: () => new CursorAdapter(),
   gemini: () => new GeminiAdapter(),
-  docker: () => new DockerAdapter(),
-  unity: () => new UnityAdapter(),
 };
+
+/** Editors that were removed. Old configs may still name them; they're accepted and ignored. */
+export const RETIRED_TARGETS = ["docker", "unity"];
 
 export function getAdapter(target: TargetName): TargetAdapter {
   const factory = adapters[target];

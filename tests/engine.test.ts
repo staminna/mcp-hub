@@ -131,13 +131,13 @@ describe("syncTarget", () => {
 describe("syncAll", () => {
   it("returns one result per target", async () => {
     const results = await syncAll(config([server({ targets: ["cursor"] })]), true);
-    expect(results).toHaveLength(10);
+    expect(results).toHaveLength(8);
     expect(results.find((r) => r.target === "cursor")!.added).toEqual(["s1"]);
   });
 
   it("skips editors that are turned off", async () => {
-    const results = await syncAll(config([server()], { disabledTargets: ["cursor", "unity"] }), true);
-    expect(results).toHaveLength(8);
+    const results = await syncAll(config([server()], { disabledTargets: ["cursor", "gemini"] }), true);
+    expect(results).toHaveLength(6);
     expect(results.map((r) => r.target)).not.toContain("cursor");
   });
 
@@ -157,11 +157,11 @@ describe("createBackup", () => {
   it("keeps the yaml extension for yaml configs", async () => {
     const p = join(home(), "c.yaml");
     write(p, "a: 1\n");
-    const b = await createBackup("docker", p, join(home(), "backups"));
-    expect(b).toMatch(/backups\/docker\/.+\.yaml$/);
+    const b = await createBackup("vscode", p, join(home(), "backups"));
+    expect(b).toMatch(/backups\/vscode\/.+\.yaml$/);
     const y = join(home(), "c.yml");
     write(y, "a: 1\n");
-    expect(await createBackup("docker", y, join(home(), "backups"))).toMatch(/\.yaml$/);
+    expect(await createBackup("vscode", y, join(home(), "backups"))).toMatch(/\.yaml$/);
   });
 });
 
