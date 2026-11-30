@@ -90,4 +90,22 @@ cat > "$B/chat/team.jsonl" <<JSONL
 {"id":"12","at":"${T}T08:47:30.000Z","from":"you","kind":"text","text":"@leo add the search page to the README"}
 {"id":"13","at":"${T}T08:49:10.000Z","from":"leo","kind":"text","text":"Done: a Search section with the shortcut and the fuzzy-matching note."}
 JSONL
+# A week of sample task costs for the Costs page
+mkdir -p "$B/usage"
+python3 - "$B/usage/tasks.jsonl" "$P" "$H/code/api" <<'PY'
+import json, sys, random, datetime
+out, web, api = sys.argv[1], sys.argv[2], sys.argv[3]
+random.seed(7)
+who = [("ana", web, 0.18), ("dev", web, 0.42), ("rita", web, 0.12), ("leo", web, 0.05), ("sam", web, 0.08), ("maya", api, 0.3)]
+now = datetime.datetime.now().replace(hour=11, minute=0, second=0, microsecond=0)
+with open(out, "w") as f:
+    for back in range(13, -1, -1):
+        day = now - datetime.timedelta(days=back)
+        for agent, project, cost in who:
+            for _ in range(random.randint(0, 3 if back < 7 else 2)):
+                c = round(cost * random.uniform(0.5, 1.6), 4)
+                at = (day + datetime.timedelta(minutes=random.randint(0, 420))).astimezone(datetime.timezone.utc)
+                f.write(json.dumps({"at": at.strftime("%Y-%m-%dT%H:%M:%S.000Z"), "agent": agent, "project": project,
+                                    "inputTokens": int(c * 260000), "outputTokens": int(c * 9000), "costUsd": c}) + "\n")
+PY
 echo "demo ready: $D"

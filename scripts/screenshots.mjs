@@ -16,7 +16,7 @@ const W = 1440, H = 835;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const chrome = spawn("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", [
-  "--headless=new", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=9333",
+  "--headless=new", "--disable-gpu", "--hide-scrollbars", "--remote-debugging-port=9333", "--lang=en-US",
   `--user-data-dir=${mkdtempSync(join(tmpdir(), "shot-"))}`, `--window-size=${W},${H}`, "about:blank",
 ], { stdio: "ignore" });
 
@@ -39,6 +39,7 @@ ws.addEventListener("message", (e) => {
 const send = (method, params = {}) => new Promise((r) => { const n = ++id; pending.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
 
 await send("Emulation.setDeviceMetricsOverride", { width: W, height: H, deviceScaleFactor: 1, mobile: false });
+await send("Emulation.setLocaleOverride", { locale: "en-US" });
 await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "light" }] });
 await send("Page.enable");
 await send("Runtime.enable");

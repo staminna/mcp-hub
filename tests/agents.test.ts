@@ -11,6 +11,7 @@ import { agentServers } from "../src/agents/servers.js";
 import { ask, decide, isWaiting, preview } from "../src/agents/approvals.js";
 import { LIMITS, budgetFor, isRunning, runTask, stopAgent, stopTask } from "../src/agents/runner.js";
 import { WORKTREES_DIR, agentBranch, workplace } from "../src/agents/worktree.js";
+import { readLedger } from "../src/agents/ledger.js";
 import { sys } from "../src/github/client.js";
 import { execFileSync } from "child_process";
 import { mkdirSync, realpathSync } from "fs";
@@ -240,9 +241,13 @@ describe("runTask", () => {
     };
     await runTask("ana", "one");
     expect((await getAgent("ana"))!.usage).toEqual({ tasks: 1, inputTokens: 4350, outputTokens: 80, costUsd: 0.0123, context: 3200, day: today(), dayCostUsd: 0.0123 });
+    // and one line in the cost ledger, filed under the agent's project folder
+    expect((await readLedger()).at(-1)).toMatchObject({ agent: "ana", project: workspaceDir("ana"), inputTokens: 4350, outputTokens: 80, costUsd: 0.0123 });
+    const lines = (await readLedger()).length;
     sdk.script = async function* () { yield init(); yield { ...done("ok"), usage: {}, total_cost_usd: undefined }; };
     await runTask("ana", "nothing counted");
     expect((await getAgent("ana"))!.usage!.tasks).toBe(1);
+    expect(await readLedger()).toHaveLength(lines); // nothing spent, nothing written
     await recordUsage("ana", { inputTokens: 10, outputTokens: 1, costUsd: 0.1, context: 0 });
     expect((await getAgent("ana"))!.usage).toEqual({ tasks: 2, inputTokens: 4360, outputTokens: 81, costUsd: 0.1123, context: 3200, day: today(), dayCostUsd: 0.1123 });
     expect((await updateAgent("ana", { resetMemory: true })).usage!.context).toBe(0);

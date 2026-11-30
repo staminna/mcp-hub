@@ -1,5 +1,6 @@
 [
  {"name":"team","hash":"/team","wait":5000},
+ {"name":"costs","hash":"/costs","wait":4000},
  {"name":"github","hash":"/github/modelcontextprotocol/servers","wait":6000},
  {"name":"servers","hash":"/","wait":5000},
  {"name":"dots","hash":"/","wait":5000,"clipSelector":".matrix-wrap","maxHeight":600,"scale":1.5},
