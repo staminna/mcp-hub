@@ -1,16 +1,97 @@
 [
- {"name":"team","hash":"/team","wait":5000},
- {"name":"costs","hash":"/costs","wait":4000},
- {"name":"github","hash":"/github/modelcontextprotocol/servers","wait":6000},
- {"name":"servers","hash":"/","wait":5000},
- {"name":"dots","hash":"/","wait":5000,"clipSelector":".matrix-wrap","maxHeight":600,"scale":1.5},
- {"name":"changes","hash":"/diff","wait":4000},
- {"name":"editors","hash":"/targets","wait":4000},
- {"name":"secrets","hash":"/secrets","wait":4000},
- {"name":"skills","hash":"/skills","wait":4000,"js":"document.querySelector('.md-item').click();"},
- {"name":"memories","hash":"/memories","wait":4000,"js":"document.querySelector('.md-item').click();"},
- {"name":"import","hash":"/import","wait":4000},
- {"name":"find-servers","hash":"/discover","wait":7000},
- {"name":"find-skills","hash":"/find-skills","wait":8000},
- {"name":"xray","hash":"/xray","wait":7000}
+ {
+  "name": "login",
+  "hash": "/",
+  "wait": 2500
+ },
+ {
+  "name": "owner",
+  "hash": "/",
+  "wait": 2500,
+  "noShot": true,
+  "after": 2500,
+  "js": "const post=(p,b,own)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},credentials:own?'same-origin':'omit',body:JSON.stringify(b)}).then(r=>r.json()); await post('/api/auth/register',{username:'alex',password:'demo password 1'},true); for (const [name,role] of [['rita','admin'],['sam','member'],['leo','member']]) { const inv=await post('/api/auth/invites',{role},true); await post('/api/auth/register',{username:name,password:'demo password 1',invite:inv.code},false); }"
+ },
+ {
+  "name": "team",
+  "hash": "/team",
+  "wait": 5000
+ },
+ {
+  "name": "costs",
+  "hash": "/costs",
+  "wait": 4000
+ },
+ {
+  "name": "github",
+  "hash": "/github/modelcontextprotocol/servers",
+  "wait": 6000
+ },
+ {
+  "name": "servers",
+  "hash": "/",
+  "wait": 5000
+ },
+ {
+  "name": "dots",
+  "hash": "/",
+  "wait": 5000,
+  "clipSelector": ".matrix-wrap",
+  "maxHeight": 600,
+  "scale": 1.5
+ },
+ {
+  "name": "changes",
+  "hash": "/diff",
+  "wait": 4000
+ },
+ {
+  "name": "editors",
+  "hash": "/targets",
+  "wait": 4000
+ },
+ {
+  "name": "secrets",
+  "hash": "/secrets",
+  "wait": 4000
+ },
+ {
+  "name": "skills",
+  "hash": "/skills",
+  "wait": 4000,
+  "js": "document.querySelector('.md-item').click();"
+ },
+ {
+  "name": "memories",
+  "hash": "/memories",
+  "wait": 4000,
+  "js": "document.querySelector('.md-item').click();"
+ },
+ {
+  "name": "import",
+  "hash": "/import",
+  "wait": 4000
+ },
+ {
+  "name": "find-servers",
+  "hash": "/discover",
+  "wait": 7000
+ },
+ {
+  "name": "find-skills",
+  "hash": "/find-skills",
+  "wait": 8000
+ },
+ {
+  "name": "xray",
+  "hash": "/xray",
+  "wait": 7000
+ },
+ {
+  "name": "people",
+  "hash": "/people",
+  "wait": 3000,
+  "js": "[...document.querySelectorAll('button')].find(b=>b.textContent==='Make an invite').click();",
+  "after": 1500
+ }
 ]

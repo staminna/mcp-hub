@@ -13,6 +13,8 @@ import { Secrets } from "./pages/Secrets.tsx";
 import { Team } from "./pages/Team.tsx";
 import { GitHub } from "./pages/GitHub.tsx";
 import { Costs } from "./pages/Costs.tsx";
+import { People } from "./pages/People.tsx";
+import { useAuth } from "./auth.tsx";
 import { Empty } from "./components/ui.tsx";
 import { useTheme } from "./theme.ts";
 
@@ -33,6 +35,8 @@ const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["vi
   { view: "import", label: "Import", hash: "#/import" },
   { view: "discover", label: "Find servers", hash: "#/discover" },
   { view: "find-skills", label: "Find skills", hash: "#/find-skills" },
+  null,
+  { view: "people", label: "People", hash: "#/people" },
 ];
 
 function Page({ route }: { route: Route }) {
@@ -51,6 +55,7 @@ function Page({ route }: { route: Route }) {
     case "secrets": return <Secrets />;
     case "team": return <Team />;
     case "costs": return <Costs />;
+    case "people": return <People />;
     case "github": return <GitHub key={route.repo ?? ""} repo={route.repo} />;
     default:
       return <div className="page"><Empty title="There's no page here" action={<a className="btn btn-ghost" href="#/">Go to servers</a>} /></div>;
@@ -60,6 +65,7 @@ function Page({ route }: { route: Route }) {
 export function App() {
   const route = useRoute();
   const [theme, setTheme] = useTheme();
+  const { user, logout } = useAuth();
   return (
     <div className="shell">
       <aside className="sidebar">
@@ -78,6 +84,12 @@ export function App() {
             ) : <hr key={i} />,
           )}
         </nav>
+        {user && (
+          <div className="sidebar-user">
+            <a href="#/people" className="mono">{user.username}</a>
+            <button type="button" className="link-btn" onClick={() => void logout()}>Log out</button>
+          </div>
+        )}
         <button type="button" className="theme-toggle" aria-pressed={theme === "dark"}
           onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
           <span className="switch" role="presentation" aria-checked={theme === "dark"}><span /></span>

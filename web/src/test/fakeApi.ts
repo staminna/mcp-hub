@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Agent, ChatMessage, Comment, CostReport, SlackStatus, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
+import type { Agent, ChatMessage, Comment, CostReport, Me, SlackStatus, User, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -37,6 +37,11 @@ export interface FakeState {
   comments: Record<number, Comment[]>;
   report: CostReport;
   slack: SlackStatus;
+  /** Who is logged in; GET /api/auth/me answers this */
+  me: Me;
+  users: User[];
+  /** Passwords the fake accepts, by username */
+  passwords: Record<string, string>;
   /** Values written through the fake (the real API never returns them) */
   secretValues: Record<string, string>;
   /** "METHOD /path" (path without query) → forced failure */
@@ -75,6 +80,9 @@ export function defaultState(): FakeState {
       byAgent: [], byProject: [], byDay: [],
     },
     slack: { configured: false, weekly: false },
+    me: { setup: false, user: { id: "u1", username: "jo", role: "owner", createdAt: "2026-11-01T00:00:00.000Z" } },
+    users: [{ id: "u1", username: "jo", role: "owner", createdAt: "2026-11-01T00:00:00.000Z" }],
+    passwords: { jo: "correct horse battery" },
     servers: [
       server({ id: "fetch", tags: ["web"], targets: ["claude-code", "cursor"] }),
       server({ id: "remote", transport: "streamable-http", command: undefined, args: undefined, url: "https://example.com/mcp", env: { TOKEN: "${REMOTE_TOKEN}", MODE: "fast" } }),
@@ -292,6 +300,31 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (!msg || msg.status !== "running") return json({ error: "That task isn't running" }, 409);
       msg.status = "stopped";
       return json({ ok: true });
+    }
+    if (key === "GET /api/auth/me") return json(st.me);
+    if (key === "POST /api/auth/login") {
+      const u = st.users.find((x) => x.username === body.username);
+      if (!u || st.passwords[body.username] !== body.password) return json({ error: "Wrong username or password" }, 401);
+      st.me = { setup: false, user: u };
+      return json({ user: u });
+    }
+    if (key === "POST /api/auth/register") {
+      if (String(body.password).length < 10) return json({ error: "A password needs at least 10 characters" }, 400);
+      if (!st.me.setup && body.invite !== "good-invite") return json({ error: "You need a valid invite to register." }, 400);
+      const u: User = { id: `u${st.users.length + 1}`, username: body.username, role: st.me.setup ? "owner" : "member", createdAt: "2026-11-30T00:00:00.000Z" };
+      st.users.push(u);
+      st.me = { setup: false, user: u };
+      return json({ user: u }, 201);
+    }
+    if (key === "POST /api/auth/logout") { st.me = { ...st.me, user: null }; return json({ ok: true }); }
+    if (key === "POST /api/auth/password") return body.current === st.passwords[st.me.user?.username ?? ""] ? json({ ok: true }) : json({ error: "The current password is wrong" }, 400);
+    if (key === "GET /api/auth/users") return json(st.users);
+    if (key === "POST /api/auth/invites") return json({ code: "abc123", expires: "2026-12-07T00:00:00.000Z", role: body.role }, 201);
+    if ((m = path.match(/^\/api\/auth\/users\/([^/]+)$/))) {
+      const i = st.users.findIndex((u) => u.id === m![1]);
+      if (method === "DELETE") { st.users.splice(i, 1); return new Response(null, { status: 204 }); }
+      st.users[i] = { ...st.users[i], ...body };
+      return json(st.users[i]);
     }
     if (key === "GET /api/projects") return json(st.projects);
     if (key === "GET /api/report") return json({ ...st.report, days: Number(url.searchParams.get("days") ?? 7) });

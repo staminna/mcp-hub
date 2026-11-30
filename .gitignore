@@ -27,3 +27,4 @@ coverage/
 
 # Downloads the browser saves into the project (e.g. the X-ray card)
 assets/
+/accounts.json

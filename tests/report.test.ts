@@ -162,14 +162,12 @@ describe("Slack", () => {
       await saveReportSettings({ weekly: true });
       write(HUB_ENV_PATH, `SLACK_WEBHOOK_URL=${HOOK}\n`);
       slackStatus = 500;
-      const stop = startWeekly(1000);
-      await vi.advanceTimersByTimeAsync(30_000);
-      await vi.waitFor(() => expect(err).toHaveBeenCalledWith(expect.stringMatching(/Weekly Slack report failed: Slack answered 500/)));
-      stop();
-      vi.useRealTimers();
-      await new Promise((r) => setTimeout(r, 50)); // a check already under way finishes
+      const stop = startWeekly(60_000);
+      await vi.advanceTimersByTimeAsync(30_000); // the first check, 30 s after start
+      await vi.waitFor(() => expect(err).toHaveBeenCalledWith(expect.stringMatching(/Weekly Slack report failed: Slack answered 500/)), { timeout: 10_000 });
+      await stop(); // waits for a check already under way
       const calls = posts.length;
-      await new Promise((r) => setTimeout(r, 50));
+      await vi.advanceTimersByTimeAsync(5000);
       expect(posts.length).toBe(calls); // and no new ones start
     } finally {
       err.mockRestore();

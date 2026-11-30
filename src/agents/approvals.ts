@@ -43,11 +43,11 @@ export async function ask(agent: Agent, taskId: string, tool: string, input: unk
 }
 
 /** The person's answer to an approval card. False when it isn't waiting any more. */
-export async function decide(id: string, decision: Decision): Promise<boolean> {
+export async function decide(id: string, decision: Decision, by?: string): Promise<boolean> {
   const resolve = pending.get(id);
   if (!resolve) return false;
   pending.delete(id);
-  await update(id, { status: decision === "deny" ? "denied" : "allowed" });
+  await update(id, { status: decision === "deny" ? "denied" : "allowed", ...(by ? { decidedBy: by } : {}) });
   resolve(decision);
   return true;
 }
