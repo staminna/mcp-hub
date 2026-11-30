@@ -3,7 +3,8 @@
 // 2. start it on :3999 with HOME, MCP_HUB_HOME, MCP_HUB_SKILLS_DIRS and MCP_HUB_MEMORY_DIR
 //    pointed into that folder (and GITHUB_TOKEN="$(gh auth token)" for the GitHub shots)
 // 3. node scripts/screenshots.mjs docs/screenshots scripts/screenshots.json
-// Each shot: { name, hash, wait?, js?, clip? }  (js runs in the page after load; clip = {x,y,width,height})
+// Each shot: { name, hash, wait?, js?, clip?, noShot? }  (js runs in the page after load; clip = {x,y,width,height};
+// noShot runs the js without taking a picture, e.g. to create the owner account and log in)
 import { spawn } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -53,6 +54,7 @@ for (const s of shots) {
     if (r.result?.exceptionDetails) console.error(s.name, r.result.exceptionDetails.text);
     await sleep(s.after ?? 1500);
   }
+  if (s.noShot) { console.log("step", s.name); continue; }
   let clip = s.clip;
   if (s.clipSelector) {
     const q = await send("Runtime.evaluate", { expression: `JSON.stringify(document.querySelector(${JSON.stringify(s.clipSelector)}).getBoundingClientRect())`, returnByValue: true });

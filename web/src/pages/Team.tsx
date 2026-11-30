@@ -4,6 +4,7 @@ import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
 import { ConfirmButton, Loading, PageHeader, Spinner, Tag } from "../components/ui.tsx";
 import { ProjectPanel } from "../components/ProjectPanel.tsx";
+import { useAuth } from "../auth.tsx";
 
 const STATUS_TEXT: Record<NonNullable<ChatMessage["status"]>, { text: string; cls: string }> = {
   running: { text: "Working", cls: "lamp-checking" },
@@ -68,6 +69,9 @@ function Status({ status }: { status: NonNullable<ChatMessage["status"]> }) {
 
 function Message({ m }: { m: ChatMessage }) {
   const toast = useToast();
+  const { user } = useAuth();
+  // A person's message: "You" for your own, their username for someone else's
+  const name = m.from === "you" && m.author && m.author !== user?.username ? m.author : who(m.from);
   const [busy, setBusy] = useState(false);
   const act = async (fn: () => Promise<unknown>, what: string) => {
     setBusy(true);
@@ -83,7 +87,7 @@ function Message({ m }: { m: ChatMessage }) {
   return (
     <li className={`msg msg-${m.kind}${m.from === "you" ? " msg-you" : ""}`}>
       <div className="msg-head">
-        <span className="msg-who">{who(m.from)}</span>
+        <span className="msg-who">{name}</span>
         <time className="muted" dateTime={m.at} title={fullDate(m.at)}>{time(m.at)}</time>
         {m.status && <Status status={m.status} />}
       </div>
@@ -100,7 +104,7 @@ function Message({ m }: { m: ChatMessage }) {
       )}
       {m.kind === "approval" && (
         <div className="msg-approval">
-          <div>Wants to use <span className="mono">{m.tool}</span></div>
+          <div>Wants to use <span className="mono">{m.tool}</span>{m.decidedBy && m.status !== "pending" && <span className="muted"> · answered by {m.decidedBy === user?.username ? "you" : m.decidedBy}</span>}</div>
           {m.input && <pre className="msg-input">{m.input}</pre>}
           {m.status === "pending" && (
             <div className="row">

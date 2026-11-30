@@ -76,9 +76,12 @@ export async function weeklyTick(now = new Date()): Promise<boolean> {
   return true;
 }
 
-/** Check every hour while the dashboard runs. Returns a function that stops it. */
-export function startWeekly(every = 3_600_000): () => void {
-  const run = () => void weeklyTick().catch((err) => console.error(`  Weekly Slack report failed: ${(err as Error).message}`));
+/** Check every hour while the dashboard runs. Returns a function that stops it and waits for a check under way. */
+export function startWeekly(every = 3_600_000): () => Promise<void> {
+  let current: Promise<void> = Promise.resolve();
+  const run = () => {
+    current = weeklyTick().then(() => undefined, (err) => console.error(`  Weekly Slack report failed: ${(err as Error).message}`));
+  };
   const first = setTimeout(run, 30_000);
   const timer = setInterval(run, every);
   first.unref();
@@ -86,5 +89,6 @@ export function startWeekly(every = 3_600_000): () => void {
   return () => {
     clearTimeout(first);
     clearInterval(timer);
+    return current;
   };
 }

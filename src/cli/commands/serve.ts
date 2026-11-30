@@ -31,7 +31,8 @@ export function serveCommand({
           : "  Watching mcp-hub.json and .env: changes are reported, not written (--auto-sync to write)"));
       }
       // The weekly Slack report, when it's switched on (Costs page)
-      server.on("close", startWeekly());
+      const stopWeekly = startWeekly();
+      server.on("close", () => void stopWeekly());
       console.log(chalk.dim("  Press Ctrl+C to stop"));
       resolve(server);
     });

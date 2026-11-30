@@ -19,6 +19,7 @@ import updateRouter from "./api/update.js";
 import { agentsRouter, chatRouter } from "./api/agents.js";
 import { githubRouter, projectsRouter } from "./api/github.js";
 import { reportRouter } from "./api/report.js";
+import { authRouter, requireLogin } from "./api/auth.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -35,6 +36,11 @@ export function createServer({ hosts = [] }: { hosts?: string[] } = {}): express
   app.use(localOnly(hosts));
 
   app.use(express.json());
+
+  // Accounts: login and register are open; everything else under /api needs a login
+  // once the owner account exists
+  app.use("/api/auth", authRouter);
+  app.use("/api", requireLogin());
 
   // API routes
   app.use("/api/servers", serversRouter);

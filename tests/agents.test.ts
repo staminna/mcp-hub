@@ -299,7 +299,9 @@ describe("runTask", () => {
     let release!: () => void;
     sdk.script = async function* () { await new Promise<void>((r) => (release = r)); yield done("first"); };
     const first = runTask("ana", "one");
-    await vi.waitFor(() => expect(isRunning("ana")).toBe(true));
+    // wait for Claude itself to start: setting up its folder comes first
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(isRunning("ana")).toBe(true);
     expect(await runTask("ana", "two")).toBe("@ana is busy with another task.");
     release();
     expect(await first).toBe("first");

@@ -115,6 +115,9 @@ export interface ChatMessage {
   tool?: string;
   input?: string;
   status?: "running" | "done" | "failed" | "stopped" | "pending" | "allowed" | "denied";
+  /** The logged-in person who wrote it, or who answered an approval. */
+  author?: string;
+  decidedBy?: string;
 }
 
 /** A folder the team works in: the hub's own and each agent's, with its git state. */
@@ -166,12 +169,21 @@ export interface CostReport {
 }
 export interface SlackStatus { configured: boolean; error?: string; weekly: boolean; lastSent?: string }
 
+export type Role = "owner" | "admin" | "member";
+export interface User { id: string; username: string; role: Role; createdAt: string; disabled?: boolean }
+export interface Me { setup: boolean; user: User | null }
+export interface Invite { code: string; expires: string; role: Role }
+
+/** Fired when the server says the session is gone, so the app shows the login again. */
+export const LOGGED_OUT = "meshora:logged-out";
+
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
     headers: body === undefined ? undefined : { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
+  if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(LOGGED_OUT));
   if (!res.ok) {
     const text = await res.text();
     let message = text || `HTTP ${res.status}`;
@@ -248,6 +260,17 @@ export const api = {
       if (done) return;
     }
   },
+
+  me: () => request<Me>("GET", "/api/auth/me"),
+  register: (username: string, password: string, invite?: string) =>
+    request<{ user: User }>("POST", "/api/auth/register", { username, password, ...(invite ? { invite } : {}) }),
+  login: (username: string, password: string) => request<{ user: User }>("POST", "/api/auth/login", { username, password }),
+  logout: () => request<{ ok: true }>("POST", "/api/auth/logout"),
+  changePassword: (current: string, next: string) => request<{ ok: true }>("POST", "/api/auth/password", { current, next }),
+  users: () => request<User[]>("GET", "/api/auth/users"),
+  invite: (role: "admin" | "member") => request<Invite>("POST", "/api/auth/invites", { role }),
+  setUser: (id: string, patch: { role?: "admin" | "member"; disabled?: boolean }) => request<User>("PUT", `/api/auth/users/${q(id)}`, patch),
+  removeUser: (id: string) => request<void>("DELETE", `/api/auth/users/${q(id)}`),
 
   agents: () => request<Agent[]>("GET", "/api/agents"),
   limits: () => request<Limits>("GET", "/api/agents/limits"),

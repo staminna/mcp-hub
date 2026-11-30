@@ -23,6 +23,9 @@ export interface ChatMessage {
   tool?: string;
   input?: string;
   status?: MessageStatus;
+  /** The logged-in person who wrote it (from "you"), or who answered an approval. */
+  author?: string;
+  decidedBy?: string;
 }
 
 export const CHAT_PATH = join(HUB_HOME, "chat", "team.jsonl");

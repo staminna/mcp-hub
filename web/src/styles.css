@@ -85,6 +85,9 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 10px 4px; }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav-item { color: var(--muted); padding: 7px 10px; border-radius: var(--r-sm); font-weight: 500; }
 .nav-item:hover { color: var(--text); background: var(--raised); text-decoration: none; }
+.sidebar-user { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; font-size: 13px; }
+.sidebar-user a { color: var(--text); overflow: hidden; text-overflow: ellipsis; }
+.sidebar-user + .theme-toggle { margin-top: 0; }
 .theme-toggle {
   margin-top: auto; display: flex; align-items: center; gap: 9px;
   background: none; border: 0; color: var(--muted); font: 500 13px var(--sans);
@@ -211,6 +214,7 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .panel-head { display: flex; justify-content: space-between; align-items: center; }
 .panel-title { font-size: 14px; font-weight: 600; margin: 22px 0 10px; }
 .panel-head .panel-title { margin: 0 0 10px; }
+.panel > .panel-title:first-child { margin-top: 0; }
 .detail-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; align-items: start; }
 @media (max-width: 1000px) { .detail-grid { grid-template-columns: 1fr; } }
 
@@ -421,6 +425,20 @@ tr.off .jack.on { background: transparent; border-color: var(--amber); box-shado
 .proj-table td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); }
 .proj-table th:not(:first-child), .proj-table td:not(:first-child) { text-align: right; }
 .proj-table tfoot td { font-weight: 600; }
+
+/* Login, register, owner setup */
+.gate { min-height: 100vh; display: grid; place-items: center; padding: 16px; }
+.gate-form { width: min(420px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.gate-form h1 { font-size: 20px; margin: 0; }
+.gate-form p { margin: 0; }
+.gate-brand { padding: 0 0 4px; }
+
+/* People */
+.people-password { align-items: flex-end; flex-wrap: wrap; }
+.people-password .field { flex: 1 1 200px; }
+.people-role { width: auto; }
+.people-invite { margin-top: 12px; display: grid; gap: 8px; background: var(--raised); border-radius: var(--r-sm); padding: 10px 12px; }
+.panel + .panel, .targets + .panel { margin-top: 16px; }
 
 /* Costs: the agents' spend */
 .costs-period { margin-bottom: 0; border-bottom: 0; }

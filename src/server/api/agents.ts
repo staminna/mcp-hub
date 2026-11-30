@@ -82,7 +82,8 @@ chatRouter.get("/", route(async (req, res) => {
 chatRouter.post("/", route(async (req, res) => {
   const text = String(req.body?.text ?? "").trim();
   if (!text) return res.status(400).json({ error: "Write something first" });
-  const message = await post({ kind: "text", from: "you", text });
+  const author = (res.locals.user as { username?: string } | undefined)?.username;
+  const message = await post({ kind: "text", from: "you", text, ...(author ? { author } : {}) });
   const started = mentions(text, await loadAgents()).map((a) => a.id);
   for (const id of started) {
     // Runs in the background; its progress arrives on the stream
@@ -111,7 +112,7 @@ const DECISIONS: Decision[] = ["allow", "deny", "always"];
 chatRouter.post("/approvals/:id", route(async (req, res) => {
   const decision = req.body?.decision as Decision;
   if (!DECISIONS.includes(decision)) return res.status(400).json({ error: "decision must be allow, deny or always" });
-  if (!(await decide(req.params.id, decision))) return res.status(409).json({ error: "That request isn't waiting any more" });
+  if (!(await decide(req.params.id, decision, (res.locals.user as { username?: string } | undefined)?.username))) return res.status(409).json({ error: "That request isn't waiting any more" });
   res.json({ ok: true });
 }));
 

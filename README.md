@@ -47,13 +47,13 @@ switch on the **Editors** page) and sync leaves their files alone.
 ## Tests
 
 ```bash
-npm test                # 570 tests (backend + dashboard)
+npm test                # 592 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 99.9% | 98.8% | 99.7% | 99.9% |
+| 99.9% | 98.7% | 99.4% | 99.9% |
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
@@ -166,7 +166,8 @@ can be added in one go.
 | | |
 |---|---|
 | **Team**: Claude agents in a chat, with the project they work in on the right<br>![Team](docs/screenshots/team.jpg) | **GitHub**: issues and pull requests of your projects; create, edit, comment, close, merge<br>![GitHub](docs/screenshots/github.jpg) |
-| **Costs**: the agents' tokens and cost per agent, per project and per day; posts to Slack<br>![Costs](docs/screenshots/costs.jpg) | |
+| **Costs**: the agents' tokens and cost per agent, per project and per day; posts to Slack<br>![Costs](docs/screenshots/costs.jpg) | **People**: your password; for the owner and admins, who can log in, their roles, and invites<br>![People](docs/screenshots/people.jpg) |
+| **First visit**: create the owner account; after that everyone logs in<br>![Create the owner account](docs/screenshots/login.jpg) | |
 | **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
 | **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
 | **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
@@ -225,6 +226,29 @@ agents work in; pick another from the list (the Meshora folder and every agent's
   (its context), the tokens it has used and what that cost, with a total. "fresh" means
   it starts its next task without memory.
 - **Status**: who Meshora is signed in to GitHub as, and how many agents are working.
+
+### Accounts
+
+People log in to use the dashboard.
+
+- **The first account is the owner.** On a fresh Meshora the first page asks for it. Until
+  it exists the dashboard works as before (this machine only); from then on every page
+  and API call needs a login, except the login itself.
+- **Others join with an invite.** The owner or an admin makes one on the **People** page:
+  a link with a code, for one person, valid 7 days, shown only once. Nobody can sign up
+  without one.
+- **Roles:** the owner manages everyone and can't be changed or removed; admins manage
+  members and invite members; members use everything else. Switching someone off or
+  removing them ends their sessions at once.
+- **In #team** your messages show as "You" and other people's with their username;
+  Allow and Deny cards show who answered.
+- **Security:** passwords are hashed with scrypt; a session is a random token kept in a
+  cookie scripts can't read (`HttpOnly`) and other sites don't send (`SameSite=Strict`;
+  `Secure` behind HTTPS), for 30 days. Only hashes of sessions and invites are stored, in
+  `accounts.json` in the hub folder (gitignored, readable by you only). After 5 wrong
+  passwords for a name from one address, it waits 15 minutes.
+- Forgot the owner's password? Stop Meshora, delete `accounts.json`, start it and
+  create the owner again (agents, chat and settings are kept).
 
 ### Costs
 
@@ -412,6 +436,8 @@ else) is caught before an auto-sync writes anything.
   60 anonymous requests an hour; each repo's list is kept for 10 minutes to stay under it.
 - Everything from the MCP Registry is treated as untrusted text: links are http(s) only,
   and a package whose name could pass as a command flag gets no "Use this" button.
+- Once the owner account exists, the dashboard needs a login (see **Accounts**). It still
+  listens on this machine only; to reach it from elsewhere, put it behind HTTPS.
 - GitHub calls go only to `api.github.com`, for an `owner/name` that's checked first, and
   only with the fields each action needs. The token is never sent to the browser.
 - The hub folder (`mcp-hub.json`, `.env`) is this project when you run from a clone, and
