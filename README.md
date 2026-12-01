@@ -543,6 +543,10 @@ In short (the licence text is what counts):
   get its source under this same licence.
 - It comes with no warranty.
 
+Changes from other people are welcome. They need the
+[contributor agreement](CONTRIBUTING.md#contributor-agreement): you keep your copyright,
+and the author may also release your change under other terms.
+
 Team agents run on the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
 which belongs to Anthropic and is not open source. So that Meshora may still be shipped
 together with it, for example in the Docker image:
