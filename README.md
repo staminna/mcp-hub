@@ -51,6 +51,7 @@ in Claude Code, Claude Desktop, Cursor, VS Code and the rest.
 - **Skills and memories**: find, install, read and edit them.
 - **Yours**: it listens on this machine only, backs up a config before writing it, and
   never removes a server it doesn't manage.
+- **Open source**: AGPL-3.0, see [Licence](#licence).
 
 *Formerly MCP Hub. The data files keep their names (`mcp-hub.json`, `~/.mcp-hub`,
 `MCP_HUB_HOME`), so an existing setup keeps working as it is.*
@@ -529,3 +530,27 @@ The HTML report is written to `coverage/`.
 
 **CI**: `.github/workflows/ci.yml` runs the type checks, the build and the tests with coverage
 on Linux for every push to `main` and every pull request.
+
+## Licence
+
+Meshora is open source under the [GNU Affero General Public License, version 3](LICENSE)
+(`AGPL-3.0-only`). Copyright (C) 2026 Jorge Domingues Nunes.
+
+In short (the licence text is what counts):
+
+- You may use it, read it, change it and pass it on, at home or at work, for free.
+- If you pass it on, or let other people use a version you changed over a network, they
+  get its source under this same licence.
+- It comes with no warranty.
+
+Team agents run on the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
+which belongs to Anthropic and is not open source. So that Meshora may still be shipped
+together with it, for example in the Docker image:
+
+> **Additional permission under GNU AGPL version 3 section 7**
+>
+> If you modify this Program, or any covered work, by linking or combining it with the
+> Claude Agent SDK (the npm package `@anthropic-ai/claude-agent-sdk`) (or a modified
+> version of that library), containing parts covered by the terms of Anthropic's legal
+> agreements for that SDK, the licensors of this Program grant you additional permission
+> to convey the resulting work.

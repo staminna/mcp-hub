@@ -15,7 +15,7 @@ ENV NODE_ENV=production \
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
-COPY mcp-hub.example.json .env.example ./
+COPY mcp-hub.example.json .env.example LICENSE ./
 RUN mkdir -p /data && chown node:node /data
 USER node
 EXPOSE 3847
