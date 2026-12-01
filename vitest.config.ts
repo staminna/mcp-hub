@@ -4,10 +4,14 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   test: {
-    include: ["tests/**/*.test.ts", "web/src/**/*.test.{ts,tsx}"],
     setupFiles: ["tests/setup.ts"],
-    environmentMatchGlobs: [["web/**", "jsdom"]],
     testTimeout: 15000,
+    // Two sets of tests, each inheriting everything above: the hub's run in Node, the
+    // dashboard's in a browser-like page (jsdom)
+    projects: [
+      { extends: true, test: { name: "hub", include: ["tests/**/*.test.ts"], environment: "node" } },
+      { extends: true, test: { name: "web", include: ["web/src/**/*.test.{ts,tsx}"], environment: "jsdom" } },
+    ],
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts", "web/src/**/*.{ts,tsx}"],

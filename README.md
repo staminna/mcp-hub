@@ -512,13 +512,16 @@ else) is caught before an auto-sync writes anything.
 ## Tests
 
 ```bash
-npm test                # 592 tests (backend + dashboard)
+npm test                # 647 tests (backend + dashboard)
 npm run test:coverage   # same, with coverage; fails below 95% on any metric
 ```
 
 | Statements | Branches | Functions | Lines |
 |---|---|---|---|
-| 99.9% | 98.7% | 99.4% | 99.9% |
+| 99.2% | 97.6% | 98.2% | 99.8% |
+
+Building and testing from a clone need Node 22.12 or newer (Vite 8 and Vitest 5); the built
+`meshora` command itself runs on Node 20.
 
 Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
 dashboard (`web/`, run in jsdom). Tests never touch your real configs:
