@@ -163,9 +163,11 @@ right now.
 In the screenshots, `memory` targets `"*"`, so it's filled in all five columns. Claude
 Code and the Claude config already have it but with older `args`, so the Changes page
 shows `~ memory` (update) for them, and `+ memory` (add) for Claude Desktop, VS Code and
-Cursor, whose files don't have it yet. `directus` and `github` are filled under Claude
-Code but don't appear on the Changes page at all: their tokens aren't set in `.env`, so
-sync holds them back.
+Cursor, whose files don't have it yet. `directus`, `github`, `my-vps` and
+`local-server` are filled under Claude Code but aren't in its file yet, so each shows as
+`+`; `directus` shows as `+` under Cursor too. `fetch` is filled under Claude Code and
+Cursor but doesn't appear on the Changes page at all: both files already have it exactly
+as the hub does, so sync has nothing to write.
 
 ![Changes page: the filled dots a sync would still add or update](docs/screenshots/changes.jpg)
 
