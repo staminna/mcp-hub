@@ -25,3 +25,5 @@ tests/
 *.tgz
 .git/
 accounts.json
+# The promo videos and their 350 MB voice model
+video/

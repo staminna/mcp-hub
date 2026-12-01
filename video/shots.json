@@ -1,0 +1,147 @@
+[
+ {
+  "name": "owner",
+  "hash": "/",
+  "wait": 2500,
+  "noShot": true,
+  "after": 2500,
+  "js": "const post=(p,b,own)=>fetch(p,{method:'POST',headers:{'Content-Type':'application/json'},credentials:own?'same-origin':'omit',body:JSON.stringify(b)}).then(r=>r.json()); await post('/api/auth/register',{username:'alex',password:'demo password 1'},true); for (const [name,role] of [['rita','admin'],['sam','member'],['leo','member']]) { const inv=await post('/api/auth/invites',{role},true); await post('/api/auth/register',{username:name,password:'demo password 1',invite:inv.code},false); }"
+ },
+ {
+  "name": "documents",
+  "hash": "/knowledge",
+  "wait": 2500,
+  "noShot": true,
+  "after": 1500,
+  "js": "const up=(name,text)=>fetch('/api/knowledge?name='+encodeURIComponent(name),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:new TextEncoder().encode(text)}).then(r=>r.json()); const put=(id,knowledge)=>fetch('/api/agents/'+id,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({knowledge})}); const a=await up('API style guide.md','# API style guide\\n\\nResource names are plural nouns. Errors carry a code and a message. Dates are ISO 8601, in UTC.\\n'); const b=await up('Release checklist.md','# Release checklist\\n\\n1. Tests pass on main.\\n2. The changelog names every change a user can see.\\n3. Tag, then publish.\\n'); const c=await up('Onboarding.md','# Onboarding\\n\\nClone the web app, copy .env.example to .env and run the tests before your first change.\\n'); await put('dev',[a.id,b.id]); await put('rita',[a.id]); await put('leo',[c.id]);"
+ },
+ {
+  "name": "team",
+  "hash": "/team",
+  "wait": 5000,
+  "rects": {
+   "agent": "li.agent:has(button[aria-label=\"Edit @dev\"])",
+   "chat": "section.channel",
+   "project": "aside.proj",
+   "approval": "li:has(.msg-approval .btn-primary)"
+  }
+ },
+ {
+  "name": "team-approval",
+  "hash": "/team",
+  "wait": 5000,
+  "js": "document.querySelector('.msg-approval .btn-primary').closest('li').scrollIntoView({block:'center'});",
+  "after": 1200,
+  "rects": {
+   "approval": "li:has(.msg-approval .btn-primary)",
+   "chat": "section.channel"
+  }
+ },
+ {
+  "name": "knowledge",
+  "hash": "/knowledge",
+  "wait": 4000,
+  "rects": {
+   "table": ".table-wrap"
+  }
+ },
+ {
+  "name": "costs",
+  "hash": "/costs",
+  "wait": 4000,
+  "rects": {
+   "figures": ".figures",
+   "days": ".cost-days"
+  }
+ },
+ {
+  "name": "github",
+  "hash": "/github/modelcontextprotocol/servers",
+  "wait": 6000,
+  "js": "document.querySelectorAll('.gh-meta').forEach(e=>{e.style.filter='blur(5px)';});",
+  "after": 600,
+  "rects": {
+   "list": ".gh-list"
+  }
+ },
+ {
+  "name": "servers",
+  "hash": "/",
+  "wait": 5000,
+  "rects": {
+   "matrix": ".matrix-wrap"
+  }
+ },
+ {
+  "name": "changes",
+  "hash": "/diff",
+  "wait": 4000,
+  "rects": {
+   "target": ".diff-target"
+  }
+ },
+ {
+  "name": "editors",
+  "hash": "/targets",
+  "wait": 4000
+ },
+ {
+  "name": "skills",
+  "hash": "/skills",
+  "wait": 4000,
+  "js": "document.querySelector('.md-item').click();"
+ },
+ {
+  "name": "memories",
+  "hash": "/memories",
+  "wait": 4000,
+  "js": "document.querySelector('.md-item').click();"
+ },
+ {
+  "name": "import",
+  "hash": "/import",
+  "wait": 4000
+ },
+ {
+  "name": "find-servers",
+  "hash": "/discover",
+  "wait": 7000
+ },
+ {
+  "name": "find-skills",
+  "hash": "/find-skills",
+  "wait": 8000
+ },
+ {
+  "name": "xray",
+  "hash": "/xray",
+  "wait": 7000,
+  "rects": {
+   "figures": ".figures",
+   "servers": ".table-wrap"
+  }
+ },
+ {
+  "name": "people",
+  "hash": "/people",
+  "wait": 3000,
+  "js": "[...document.querySelectorAll('button')].find(b=>b.textContent==='Make an invite').click();",
+  "after": 1500
+ },
+ {
+  "name": "secrets-set",
+  "hash": "/secrets",
+  "wait": 2500,
+  "noShot": true,
+  "after": 800,
+  "js": "for (const name of ['GITHUB_TOKEN','STRIPE_API_KEY']) await fetch('/api/secrets/'+name,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({value:'demo-not-a-real-token'})});"
+ },
+ {
+  "name": "secrets",
+  "hash": "/secrets",
+  "wait": 4000,
+  "rects": {
+   "list": ".targets"
+  }
+ }
+]

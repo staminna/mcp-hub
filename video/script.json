@@ -1,0 +1,559 @@
+{
+ "voice": {
+  "name": "bf_emma",
+  "lang": "en-gb"
+ },
+ "editors": [
+  {
+   "name": "Claude Code",
+   "path": "~/.claude.json",
+   "token": true
+  },
+  {
+   "name": "Claude Desktop",
+   "path": "~/Library/…/claude_desktop_config.json"
+  },
+  {
+   "name": "Cursor",
+   "path": "~/.cursor/mcp.json",
+   "token": true
+  },
+  {
+   "name": "VS Code",
+   "path": "~/.vscode/mcp.json"
+  },
+  {
+   "name": "Windsurf",
+   "path": "~/.codeium/windsurf/mcp_config.json",
+   "token": true
+  },
+  {
+   "name": "Gemini CLI",
+   "path": "~/.gemini/settings.json"
+  }
+ ],
+ "wall": {
+  "tiles": [
+   {
+    "shot": "github",
+    "label": "GitHub"
+   },
+   {
+    "shot": "costs",
+    "label": "Costs"
+   },
+   {
+    "shot": "knowledge",
+    "label": "Knowledge"
+   },
+   {
+    "shot": "skills",
+    "label": "Skills"
+   },
+   {
+    "shot": "memories",
+    "label": "Memories"
+   },
+   {
+    "shot": "find-servers",
+    "label": "Find servers"
+   },
+   {
+    "shot": "find-skills",
+    "label": "Find skills"
+   },
+   {
+    "shot": "import",
+    "label": "Import"
+   },
+   {
+    "shot": "people",
+    "label": "People"
+   }
+  ],
+  "chips": [
+   "Health checks",
+   "Updates",
+   "Slack report",
+   "SSH",
+   "Kubernetes",
+   "Docker",
+   "CLI"
+  ]
+ },
+ "close": {
+  "link": "github.com/staminna/meshora",
+  "small": "Open source · v1.2.0"
+ },
+ "films": {
+  "30": {
+   "seconds": 30,
+   "speed": 1.06,
+   "scenes": [
+    {
+     "id": "ask",
+     "kind": "ask",
+     "say": "A hundred developers. Every editor. Dozens of MCP servers. Who knows what your agents can reach?",
+     "visual": [
+      {
+       "type": "editors"
+      }
+     ]
+    },
+    {
+     "id": "meshora",
+     "kind": "answer",
+     "say": "Meshora. One open-source control plane.",
+     "visual": [
+      {
+       "type": "mark"
+      }
+     ]
+    },
+    {
+     "id": "sync",
+     "kind": "point",
+     "say": "One list, synced to every editor with one command.",
+     "visual": [
+      {
+       "type": "sync"
+      }
+     ]
+    },
+    {
+     "id": "secrets",
+     "kind": "point",
+     "say": "Secrets stay in dot-env, never in the browser.",
+     "show": "Secrets stay in .env, never in the browser.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "secrets",
+         "focus": [
+          240,
+          20,
+          640,
+          96
+         ]
+        },
+        {
+         "shot": "secrets",
+         "focus": [
+          240,
+          126,
+          470,
+          242
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "xray",
+     "kind": "point",
+     "say": "X-ray: what's installed, what's used, what's at risk.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "xray",
+         "focus": [
+          252,
+          140,
+          470,
+          100
+         ]
+        },
+        {
+         "shot": "xray",
+         "focus": [
+          1118,
+          164,
+          250,
+          100
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "team",
+     "kind": "point",
+     "say": "Claude agents with least privilege, your approval, and spending caps.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "team-approval",
+         "focus": [
+          228,
+          258,
+          288,
+          236
+         ],
+         "pad": 16
+        },
+        {
+         "shot": "team-approval",
+         "focus": "approval"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "wall",
+     "kind": "point",
+     "say": "Plus GitHub, costs, skills, memories and more.",
+     "visual": [
+      {
+       "type": "wall"
+      }
+     ]
+    },
+    {
+     "id": "close",
+     "kind": "close",
+     "hold": 1,
+     "breathe": 2,
+     "say": "All on your own machine.",
+     "visual": [
+      {
+       "type": "close"
+      }
+     ]
+    }
+   ]
+  },
+  "60": {
+   "seconds": 60,
+   "speed": 1.0,
+   "scenes": [
+    {
+     "id": "ask",
+     "kind": "ask",
+     "say": "A hundred developers, each on their own editor. A different MCP config on every machine, tokens scattered across files, and nobody knows what the agents can reach.",
+     "visual": [
+      {
+       "type": "editors"
+      }
+     ]
+    },
+    {
+     "id": "meshora",
+     "kind": "answer",
+     "say": "Meshora is one control plane for all of it. Open source, on your own machine.",
+     "visual": [
+      {
+       "type": "mark"
+      }
+     ]
+    },
+    {
+     "id": "sync",
+     "kind": "point",
+     "say": "One list, synced to every editor with a single command. You see each change before it's written.",
+     "visual": [
+      {
+       "type": "sync",
+       "share": 0.6
+      },
+      {
+       "type": "shots",
+       "share": 0.4,
+       "moves": [
+        {
+         "shot": "changes",
+         "focus": [
+          240,
+          20,
+          640,
+          340
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "secrets",
+     "kind": "point",
+     "say": "Secrets live in a git-ignored dot-env: write-only in the dashboard, and never shown in a diff.",
+     "show": "Secrets live in a gitignored .env: write-only in the dashboard, and never shown in a diff.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "secrets",
+         "focus": [
+          240,
+          20,
+          640,
+          96
+         ]
+        },
+        {
+         "shot": "secrets",
+         "focus": [
+          240,
+          126,
+          470,
+          242
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "xray",
+     "kind": "point",
+     "say": "X-ray shows what each editor really has, what's actually used, and which keys are at risk.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "xray",
+         "focus": [
+          252,
+          140,
+          470,
+          100
+         ]
+        },
+        {
+         "shot": "xray",
+         "focus": [
+          240,
+          371,
+          760,
+          150
+         ]
+        },
+        {
+         "shot": "xray",
+         "focus": [
+          1118,
+          164,
+          250,
+          100
+         ]
+        },
+        {
+         "shot": "xray",
+         "focus": [
+          240,
+          600,
+          600,
+          120
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "team",
+     "kind": "point",
+     "say": "A team of Claude agents gets only the servers you pick. Every change waits for your Allow, with spending caps, each on its own git branch.",
+     "visual": [
+      {
+       "type": "shots",
+       "moves": [
+        {
+         "shot": "team-approval",
+         "focus": "page"
+        },
+        {
+         "shot": "team-approval",
+         "focus": [
+          228,
+          258,
+          288,
+          236
+         ],
+         "pad": 16
+        },
+        {
+         "shot": "team-approval",
+         "focus": "approval"
+        },
+        {
+         "shot": "team-approval",
+         "focus": [
+          228,
+          258,
+          288,
+          236
+         ],
+         "pad": 16
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": "wall",
+     "kind": "point",
+     "say": "Plus GitHub, costs, a knowledge base, skills, memories, health checks and updates.",
+     "visual": [
+      {
+       "type": "wall"
+      }
+     ]
+    },
+    {
+     "id": "close",
+     "kind": "close",
+     "hold": 1.2,
+     "breathe": 2,
+     "say": "Meshora. One list. Every editor. A team to work with.",
+     "visual": [
+      {
+       "type": "close"
+      }
+     ],
+     "show": "One list. Every editor. A team to work with."
+    }
+   ]
+  }
+ },
+ "sync": {
+  "command": "meshora sync",
+  "editors": [
+   "Claude Code",
+   "Claude",
+   "Claude Desktop",
+   "VS Code",
+   "Cursor"
+  ],
+  "servers": [
+   "fetch",
+   "memory",
+   "directus",
+   "github",
+   "my-vps",
+   "local-server"
+  ],
+  "before": {
+   "filled": [
+    [
+     "fetch",
+     0
+    ],
+    [
+     "fetch",
+     4
+    ],
+    [
+     "memory",
+     0
+    ],
+    [
+     "memory",
+     1
+    ]
+   ],
+   "kept": [
+    [
+     "fetch",
+     2
+    ],
+    [
+     "github",
+     2
+    ]
+   ]
+  },
+  "output": [
+   [
+    "→ claude-code:"
+   ],
+   [
+    "backed up"
+   ],
+   [
+    "+ directus",
+    "directus",
+    0
+   ],
+   [
+    "+ github",
+    "github",
+    0
+   ],
+   [
+    "+ my-vps",
+    "my-vps",
+    0
+   ],
+   [
+    "+ local-server",
+    "local-server",
+    0
+   ],
+   [
+    "~ memory",
+    "memory",
+    0
+   ],
+   [
+    "→ claude-mcp:"
+   ],
+   [
+    "backed up"
+   ],
+   [
+    "~ memory",
+    "memory",
+    1
+   ],
+   [
+    "→ claude-desktop:"
+   ],
+   [
+    "backed up"
+   ],
+   [
+    "+ memory",
+    "memory",
+    2
+   ],
+   [
+    "= 2 unmanaged server(s) kept"
+   ],
+   [
+    "→ vscode:"
+   ],
+   [
+    "+ memory",
+    "memory",
+    3
+   ],
+   [
+    "→ cursor:"
+   ],
+   [
+    "backed up"
+   ],
+   [
+    "+ memory",
+    "memory",
+    4
+   ],
+   [
+    "+ directus",
+    "directus",
+    4
+   ]
+  ]
+ }
+}

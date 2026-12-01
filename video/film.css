@@ -1,0 +1,90 @@
+/* The films' own layout, on top of the dashboard's stylesheet: every colour, font and the brand
+   mark come from web/src/styles.css, so the films follow the palette when it changes.
+   One type scale (22 24 28 34 42 46 52 60 76) and one spacing scale (8 16 24 32 48 64). */
+html, body { width: 1080px; height: 1080px; overflow: hidden; }
+body { font: 28px/1.4 var(--sans); cursor: default; }
+i { font-style: normal; }
+
+/* The brand, small in the corner of every scene but the last */
+.f-brand { position: absolute; left: 64px; top: 50px; display: flex; align-items: center; gap: 16px; font-size: 32px; font-weight: 650; letter-spacing: -0.01em; }
+.f-brand .brand-mark { zoom: 1.9; }
+
+.f-scene { position: absolute; left: 64px; right: 64px; top: 132px; bottom: 64px; display: flex; flex-direction: column; }
+.f-text { flex: none; }
+.f-visual { flex: 1; min-height: 0; margin-top: 32px; position: relative; }
+.f-part { position: absolute; inset: 0; }
+
+/* A prompt, typed into the dashboard's message box */
+.f-who { font-size: 24px; font-weight: 600; color: var(--muted); margin-bottom: 12px; }
+.f-composer { border: 2px solid var(--control); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); padding: 26px 32px 24px; }
+.f-typed { position: relative; font-weight: 600; letter-spacing: -0.02em; line-height: 1.14; }
+.f-typed .w { display: inline-block; white-space: nowrap; }
+.f-typed .c { opacity: 0; }
+.f-caret { position: absolute; width: 4px; border-radius: 2px; background: var(--accent-fill); }
+.f-send { display: flex; justify-content: flex-end; margin-top: 16px; }
+.f-send span { background: var(--accent-fill); color: var(--on-accent); font-size: 24px; font-weight: 600; padding: 9px 26px; border-radius: 10px; }
+
+/* An answer, streamed a few words at a time */
+.f-line { position: relative; font-weight: 600; letter-spacing: -0.02em; line-height: 1.14; }
+.f-line .w { opacity: 0; }
+.f-point { display: grid; grid-template-columns: auto 1fr; column-gap: 0.36em; }
+.f-arrow { color: var(--accent-fill); font-weight: 600; letter-spacing: -0.02em; line-height: 1.14; }
+.f-cursor { position: absolute; width: 0.46em; border-radius: 5px; background: var(--accent-fill); opacity: 0; }
+
+/* Six editors, six config files */
+.f-editors { height: 100%; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 16px 20px; }
+.f-file { min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); padding: 12px 24px; }
+.f-file b { font-size: 28px; font-weight: 600; line-height: 1.2; }
+.f-file .p { font: 20px/1.3 var(--mono); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.f-file .t { align-self: flex-start; transform-origin: 0 50%; font: 19px/1.3 var(--mono); color: var(--amber); background: var(--amber-soft); border-radius: 6px; padding: 1px 9px; }
+
+/* The mark and the name, large */
+.f-mark { height: 100%; display: flex; align-items: center; justify-content: center; gap: 44px; font-size: 148px; font-weight: 650; letter-spacing: -0.03em; line-height: 1; }
+.f-mark .brand-mark { zoom: 8; }
+
+/* A terminal, and the dots a sync fills */
+.f-sync { height: 100%; display: flex; flex-direction: column; gap: 20px; }
+.f-term { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--raised); border: 1px solid var(--line); border-radius: 16px; font: 23px/36px var(--mono); }
+.f-term .cmd { position: absolute; left: 28px; top: 20px; font-weight: 600; white-space: pre; }
+.f-term .cmd i { color: var(--muted); font-weight: 400; }
+.f-term .view { position: absolute; left: 28px; right: 28px; top: 62px; bottom: 16px; overflow: hidden; }
+.f-term .out div { opacity: 0; white-space: pre; height: 36px; }
+.f-term .hd { font-weight: 600; }
+.f-term .add { color: var(--green); }
+.f-term .upd { color: var(--amber); }
+.f-term .dim { color: var(--muted); }
+.f-matrix { flex: none; display: grid; grid-template-columns: 1fr repeat(5, 134px); align-items: center; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); box-shadow: var(--shadow); padding: 10px 20px 10px 28px; }
+.f-matrix .h { font-size: 19px; font-weight: 500; color: var(--muted); text-align: center; white-space: nowrap; padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+.f-matrix .h:first-child { text-align: left; }
+.f-matrix .s { font: 21px/38px var(--mono); }
+.f-matrix .d { display: flex; justify-content: center; }
+.f-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line-strong); }
+.f-dot.kept { border: 2px dashed var(--accent-bright); }
+.f-dot.on { border-color: var(--accent-bright); background: var(--accent-bright); box-shadow: 0 0 0 5px var(--accent-soft); }
+
+/* The dashboard itself, moved in on one part at a time */
+.f-shot { position: absolute; inset: 0; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 18px; box-shadow: var(--shadow-lg); background: var(--subtle); }
+.f-shot img { position: absolute; left: 0; top: 0; width: 1440px; height: 835px; max-width: none; transform-origin: 0 0; }
+
+/* Everything else, as a wall of pages */
+.f-wall { height: 100%; display: flex; flex-direction: column; gap: 16px; }
+.f-tiles { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 16px; }
+.f-tile { min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.f-tile .th { flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--subtle); }
+.f-tile img { position: absolute; left: 0; top: 0; width: 1440px; height: 835px; max-width: none; transform-origin: 0 0; }
+.f-tile b { flex: none; font-size: 24px; font-weight: 600; line-height: 1.2; padding: 9px 16px 11px; border-top: 1px solid var(--line); }
+.f-chips { flex: none; display: flex; gap: 10px; }
+.f-chips span { font-size: 21px; font-weight: 500; line-height: 1.3; white-space: nowrap; background: var(--raised); border: 1px solid var(--line); border-radius: 99px; padding: 5px 15px; }
+
+/* The closing card */
+.f-scene.k-close { top: 64px; }
+.k-close .f-visual { margin-top: 0; }
+.f-end { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.f-end .f-mark { height: auto; font-size: 132px; gap: 38px; }
+.f-end .f-mark .brand-mark { zoom: 7; }
+.f-end .f-line { margin-top: 48px; font-size: 46px; }
+.f-link { margin-top: 44px; font: 600 34px/1.2 var(--mono); color: var(--accent); }
+.f-small { margin-top: 16px; font-size: 24px; color: var(--muted); }
+
+/* Preview only: a button to start the sound */
+.f-play { position: fixed; right: 16px; bottom: 16px; font: 500 16px var(--sans); padding: 8px 14px; }

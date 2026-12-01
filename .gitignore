@@ -32,3 +32,7 @@ assets/
 /accounts.json
 # Skill repos you added from a URL on Find skills
 /skill-repos.json
+
+# Promo videos: the model, screenshots, audio, frames and the finished films are made by video/render.mjs
+/video/build/
+/video/out/
