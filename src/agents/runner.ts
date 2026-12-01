@@ -114,6 +114,7 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
   // It remembers each chat on its own: one Claude session per chat
   const session = sessionOf(agent, chat);
   let answer = "";
+  let status: "done" | "stopped" | "failed" = "done";
   let sessionId: string | undefined;
   let sessionDir: string | undefined;
   let sessionStartCost = 0;
@@ -206,22 +207,28 @@ export async function runTask(agentId: string, prompt: string, { depth = 0, by =
         if (m.subtype !== "success") await post({ chat, kind: "error", from: agent.id, taskId: task.id, text: answer });
       }
     }
-    await update(task.id, { status: abort.signal.aborted ? "stopped" : "done" });
+    if (abort.signal.aborted) status = "stopped";
   } catch (err) {
     const stopped = abort.signal.aborted;
+    status = stopped ? "stopped" : "failed";
     answer = stopped ? "Stopped by the person in the chat." : `Failed: ${(err as Error).message}`;
     if (!stopped) await post({ chat, kind: "error", from: agent.id, taskId: task.id, text: answer });
-    await update(task.id, { status: stopped ? "stopped" : "failed" });
   } finally {
-    running.delete(agent.id);
-    if (sessionId && (sessionId !== session.id || sessionDir !== session.dir || sessionCost !== undefined)) {
-      await updateAgent(agent.id, { session: { chat, id: sessionId, dir: sessionDir, ...(sessionCost !== undefined ? { costUsd: sessionCost } : {}) } }).catch(() => undefined);
+    try {
+      // Saved before the task is shown as over and the agent is free again: whoever sees
+      // "done" (the page, the next task) finds its session and what it cost already there
+      if (sessionId && (sessionId !== session.id || sessionDir !== session.dir || sessionCost !== undefined)) {
+        await updateAgent(agent.id, { session: { chat, id: sessionId, dir: sessionDir, ...(sessionCost !== undefined ? { costUsd: sessionCost } : {}) } }).catch(() => undefined);
+      }
+      if (spent.inputTokens || spent.outputTokens || spent.context || spent.costUsd) await recordUsage(agent.id, spent).catch(() => undefined);
+      if (spent.inputTokens || spent.outputTokens || spent.costUsd) {
+        await recordTask({ at: new Date().toISOString(), agent: agent.id, project: agent.cwd, inputTokens: spent.inputTokens, outputTokens: spent.outputTokens, costUsd: spent.costUsd }).catch(() => undefined);
+      }
+      await update(task.id, { status });
+    } finally {
+      running.delete(agent.id);
+      finished();
     }
-    if (spent.inputTokens || spent.outputTokens || spent.context || spent.costUsd) await recordUsage(agent.id, spent).catch(() => undefined);
-    if (spent.inputTokens || spent.outputTokens || spent.costUsd) {
-      await recordTask({ at: new Date().toISOString(), agent: agent.id, project: agent.cwd, inputTokens: spent.inputTokens, outputTokens: spent.outputTokens, costUsd: spent.costUsd }).catch(() => undefined);
-    }
-    finished();
   }
   return answer || "(no answer)";
 }

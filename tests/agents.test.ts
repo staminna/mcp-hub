@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { existsSync, writeFileSync } from "fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { HUB_ENV_PATH, HUB_HOME } from "../src/config/defaults.js";
 import { saveConfig } from "../src/config/store.js";
@@ -98,6 +98,25 @@ describe("agent store", () => {
     expect(await loadAgents()).toEqual([]);
     writeFileSync(AGENTS_PATH, "{}");
     expect(await loadAgents()).toEqual([]);
+  });
+
+  it("changes to different agents take turns, so none is lost", async () => {
+    await createAgent({ name: "Ana" });
+    await createAgent({ name: "Bo" });
+    const task = { inputTokens: 100, outputTokens: 10, costUsd: 0.25, context: 50 };
+    // Tasks ending in the same instant: each saves its session and what it cost
+    await Promise.all([
+      updateAgent("ana", { sessionId: "s-ana" }), recordUsage("ana", task),
+      updateAgent("bo", { sessionId: "s-bo" }), recordUsage("bo", task), recordUsage("bo", task),
+    ]);
+    expect((await loadAgents()).map((a) => [a.sessionId, a.usage?.tasks, a.usage?.dayCostUsd]))
+      .toEqual([["s-ana", 1, 0.25], ["s-bo", 2, 0.5]]);
+  });
+
+  it("writes agents.json in one move: private, with no temporary file left", async () => {
+    await createAgent({ name: "Ana" });
+    expect(statSync(AGENTS_PATH).mode & 0o777).toBe(0o600);
+    expect(readdirSync(HUB_HOME).filter((f) => f.startsWith("agents.json"))).toEqual(["agents.json"]);
   });
 
   it("finds each mentioned agent once, in order", async () => {

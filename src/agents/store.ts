@@ -1,7 +1,8 @@
-import { readFile, writeFile, mkdir } from "fs/promises";
+import { readFile } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { HUB_HOME } from "../config/defaults.js";
+import { writeFilePrivate } from "../fs/private.js";
 import { DEFAULT_CHAT } from "./chat.js";
 
 /** A dedicated agent: Claude with its own instructions, folder and a chosen set of hub servers. */
@@ -87,8 +88,21 @@ export async function loadAgents(): Promise<Agent[]> {
 }
 
 export async function saveAgents(agents: Agent[]): Promise<void> {
-  await mkdir(HUB_HOME, { recursive: true });
-  await writeFile(AGENTS_PATH, JSON.stringify(agents, null, 2) + "\n", "utf-8");
+  // Written next to the file and moved over it, so a read never finds half a file
+  await writeFilePrivate(AGENTS_PATH, JSON.stringify(agents, null, 2) + "\n");
+}
+
+/**
+ * Changes to agents.json take turns. Each one reads the whole file, changes one agent and
+ * writes it all back, so two at once (two agents ending a task in the same instant) would
+ * lose one: a chat's saved session, or a cost the daily cap counts on.
+ */
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(change: () => Promise<T>): Promise<T> {
+  const mine = turn.then(change);
+  // A change that fails (no such agent, a name that's taken) mustn't hold up the next one
+  turn = mine.catch(() => undefined);
+  return mine;
 }
 
 export async function getAgent(id: string): Promise<Agent | undefined> {
@@ -107,22 +121,24 @@ export async function createAgent(input: NewAgent): Promise<Agent> {
   const id = slug(name);
   if (!id) throw new Error("An agent needs a name with letters or numbers");
   if (id === "you") throw new Error('"you" is reserved for the person in the chat');
-  const agents = await loadAgents();
-  if (agents.some((a) => a.id === id)) throw new Error(`There's already an agent called @${id}`);
-  const agent: Agent = {
-    id,
-    name,
-    instructions: String(input.instructions ?? "").trim(),
-    servers: strings(input.servers),
-    cwd: String(input.cwd ?? "").trim() || workspaceDir(id),
-    allowedTools: strings(input.allowedTools),
-    canDelegate: input.canDelegate === true,
-    ownBranch: input.ownBranch !== false,
-    ...(budgetOf(input.budget) ? { budget: budgetOf(input.budget) } : {}),
-    ...(strings(input.knowledge).length ? { knowledge: strings(input.knowledge) } : {}),
-  };
-  await saveAgents([...agents, agent]);
-  return agent;
+  return inTurn(async () => {
+    const agents = await loadAgents();
+    if (agents.some((a) => a.id === id)) throw new Error(`There's already an agent called @${id}`);
+    const agent: Agent = {
+      id,
+      name,
+      instructions: String(input.instructions ?? "").trim(),
+      servers: strings(input.servers),
+      cwd: String(input.cwd ?? "").trim() || workspaceDir(id),
+      allowedTools: strings(input.allowedTools),
+      canDelegate: input.canDelegate === true,
+      ownBranch: input.ownBranch !== false,
+      ...(budgetOf(input.budget) ? { budget: budgetOf(input.budget) } : {}),
+      ...(strings(input.knowledge).length ? { knowledge: strings(input.knowledge) } : {}),
+    };
+    await saveAgents([...agents, agent]);
+    return agent;
+  });
 }
 
 /**
@@ -130,78 +146,84 @@ export async function createAgent(input: NewAgent): Promise<Agent> {
  * every chat (true) or one (its id).
  */
 export async function updateAgent(id: string, patch: Partial<Agent> & { resetMemory?: boolean | string; session?: Session & { chat: string } }): Promise<Agent> {
-  const agents = await loadAgents();
-  const agent = agents.find((a) => a.id === id);
-  if (!agent) throw new Error(`No agent @${id}`);
-  if (patch.name !== undefined) agent.name = String(patch.name).trim() || agent.name;
-  if (patch.instructions !== undefined) agent.instructions = String(patch.instructions).trim();
-  if (patch.servers !== undefined) agent.servers = strings(patch.servers);
-  if (patch.cwd !== undefined) agent.cwd = String(patch.cwd).trim() || workspaceDir(id);
-  if (patch.allowedTools !== undefined) agent.allowedTools = strings(patch.allowedTools);
-  if (patch.canDelegate !== undefined) agent.canDelegate = patch.canDelegate === true;
-  if (patch.ownBranch !== undefined) agent.ownBranch = patch.ownBranch !== false;
-  if (patch.budget !== undefined) {
-    const b = budgetOf(patch.budget);
-    if (b) agent.budget = b;
-    else delete agent.budget;
-  }
-  if (patch.knowledge !== undefined) {
-    if (strings(patch.knowledge).length) agent.knowledge = strings(patch.knowledge);
-    else delete agent.knowledge;
-  }
-  // One chat's session: #team's goes in the agent's own fields, any other chat's under its id
-  if (patch.session) {
-    const { chat, id: session, dir, costUsd } = patch.session;
-    if (chat === DEFAULT_CHAT) {
-      patch = { ...patch, sessionId: session, sessionDir: dir, sessionCostUsd: costUsd };
-    } else {
-      const was = agent.sessions?.[chat] ?? {};
-      const cost = costUsd ?? was.costUsd;
-      agent.sessions = { ...agent.sessions, [chat]: { id: session ?? was.id, dir: dir ?? was.dir, ...(cost !== undefined ? { costUsd: cost } : {}) } };
+  return inTurn(async () => {
+    const agents = await loadAgents();
+    const agent = agents.find((a) => a.id === id);
+    if (!agent) throw new Error(`No agent @${id}`);
+    if (patch.name !== undefined) agent.name = String(patch.name).trim() || agent.name;
+    if (patch.instructions !== undefined) agent.instructions = String(patch.instructions).trim();
+    if (patch.servers !== undefined) agent.servers = strings(patch.servers);
+    if (patch.cwd !== undefined) agent.cwd = String(patch.cwd).trim() || workspaceDir(id);
+    if (patch.allowedTools !== undefined) agent.allowedTools = strings(patch.allowedTools);
+    if (patch.canDelegate !== undefined) agent.canDelegate = patch.canDelegate === true;
+    if (patch.ownBranch !== undefined) agent.ownBranch = patch.ownBranch !== false;
+    if (patch.budget !== undefined) {
+      const b = budgetOf(patch.budget);
+      if (b) agent.budget = b;
+      else delete agent.budget;
     }
-  }
-  if (patch.sessionId !== undefined) agent.sessionId = patch.sessionId || undefined;
-  if (patch.sessionDir !== undefined) agent.sessionDir = patch.sessionDir || undefined;
-  if (typeof patch.sessionCostUsd === "number") agent.sessionCostUsd = patch.sessionCostUsd;
-  const forget = patch.resetMemory;
-  if (forget === true || forget === DEFAULT_CHAT) {
-    delete agent.sessionId;
-    delete agent.sessionDir;
-    delete agent.sessionCostUsd;
-  }
-  if (forget === true) delete agent.sessions;
-  else if (forget && agent.sessions) delete agent.sessions[forget];
-  if (forget && agent.usage) agent.usage.context = 0;
-  await saveAgents(agents);
-  return agent;
+    if (patch.knowledge !== undefined) {
+      if (strings(patch.knowledge).length) agent.knowledge = strings(patch.knowledge);
+      else delete agent.knowledge;
+    }
+    // One chat's session: #team's goes in the agent's own fields, any other chat's under its id
+    if (patch.session) {
+      const { chat, id: session, dir, costUsd } = patch.session;
+      if (chat === DEFAULT_CHAT) {
+        patch = { ...patch, sessionId: session, sessionDir: dir, sessionCostUsd: costUsd };
+      } else {
+        const was = agent.sessions?.[chat] ?? {};
+        const cost = costUsd ?? was.costUsd;
+        agent.sessions = { ...agent.sessions, [chat]: { id: session ?? was.id, dir: dir ?? was.dir, ...(cost !== undefined ? { costUsd: cost } : {}) } };
+      }
+    }
+    if (patch.sessionId !== undefined) agent.sessionId = patch.sessionId || undefined;
+    if (patch.sessionDir !== undefined) agent.sessionDir = patch.sessionDir || undefined;
+    if (typeof patch.sessionCostUsd === "number") agent.sessionCostUsd = patch.sessionCostUsd;
+    const forget = patch.resetMemory;
+    if (forget === true || forget === DEFAULT_CHAT) {
+      delete agent.sessionId;
+      delete agent.sessionDir;
+      delete agent.sessionCostUsd;
+    }
+    if (forget === true) delete agent.sessions;
+    else if (forget && agent.sessions) delete agent.sessions[forget];
+    if (forget && agent.usage) agent.usage.context = 0;
+    await saveAgents(agents);
+    return agent;
+  });
 }
 
 /** Add one task's tokens and cost to the agent's totals. */
 export async function recordUsage(id: string, task: { inputTokens: number; outputTokens: number; costUsd: number; context: number }): Promise<void> {
-  const agents = await loadAgents();
-  const agent = agents.find((a) => a.id === id);
-  if (!agent) return;
-  const u = agent.usage ?? { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
-  const day = today();
-  const round = (n: number) => Math.round(n * 1e6) / 1e6;
-  agent.usage = {
-    tasks: u.tasks + 1,
-    inputTokens: u.inputTokens + task.inputTokens,
-    outputTokens: u.outputTokens + task.outputTokens,
-    costUsd: round(u.costUsd + task.costUsd),
-    context: task.context || u.context,
-    day,
-    dayCostUsd: round(spentToday(agent, day) + task.costUsd),
-  };
-  await saveAgents(agents);
+  return inTurn(async () => {
+    const agents = await loadAgents();
+    const agent = agents.find((a) => a.id === id);
+    if (!agent) return;
+    const u = agent.usage ?? { tasks: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, context: 0 };
+    const day = today();
+    const round = (n: number) => Math.round(n * 1e6) / 1e6;
+    agent.usage = {
+      tasks: u.tasks + 1,
+      inputTokens: u.inputTokens + task.inputTokens,
+      outputTokens: u.outputTokens + task.outputTokens,
+      costUsd: round(u.costUsd + task.costUsd),
+      context: task.context || u.context,
+      day,
+      dayCostUsd: round(spentToday(agent, day) + task.costUsd),
+    };
+    await saveAgents(agents);
+  });
 }
 
 export async function deleteAgent(id: string): Promise<boolean> {
-  const agents = await loadAgents();
-  const rest = agents.filter((a) => a.id !== id);
-  if (rest.length === agents.length) return false;
-  await saveAgents(rest);
-  return true;
+  return inTurn(async () => {
+    const agents = await loadAgents();
+    const rest = agents.filter((a) => a.id !== id);
+    if (rest.length === agents.length) return false;
+    await saveAgents(rest);
+    return true;
+  });
 }
 
 /** Agents @mentioned in a message, each once, in the order they appear. */
