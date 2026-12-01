@@ -1,14 +1,61 @@
 # Meshora
 
-One list of MCP servers (`mcp-hub.json`) synced into every editor's config, a team of
-Claude agents you work with in a chat, GitHub issues and pull requests, an X-ray of what
-your editors really have and use, and a dashboard to find new servers and skills and to
-browse and edit your skills and memories.
+One list of MCP servers, synced into every editor you use, with a team of Claude agents
+to work with — in a dashboard that runs on your own machine.
+
+![Team page: agents on the left, the #team chat in the middle, the project column on the right](docs/screenshots/team.jpg)
+
+## Screenshots
+
+The dashboard is white by day and near-black at night. **Night vision** at the bottom of
+the sidebar switches; until you pick, it follows your system setting.
+
+| Day | Night |
+|---|---|
+| ![Servers, day](docs/screenshots/servers.jpg) | ![Servers, night](docs/screenshots/servers-night.jpg) |
+| ![Team, day](docs/screenshots/team.jpg) | ![Team, night](docs/screenshots/team-night.jpg) |
+
+Every page:
+
+| | |
+|---|---|
+| **Team**: Claude agents in a chat, with the project they work in on the right<br>![Team](docs/screenshots/team.jpg) | **GitHub**: issues and pull requests of your projects; create, edit, comment, close, merge<br>![GitHub](docs/screenshots/github.jpg) |
+| **Costs**: the agents' tokens and cost per agent, per project and per day; posts to Slack<br>![Costs](docs/screenshots/costs.jpg) | **People**: your password; for the owner and admins, who can log in, their roles, and invites<br>![People](docs/screenshots/people.jpg) |
+| **First visit**: create the owner account; after that everyone logs in<br>![Create the owner account](docs/screenshots/login.jpg) | |
+| **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
+| **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
+| **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
+| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: the official MCP Registry and npm, page by page; running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
+| **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | **X-ray**: what the editors have, what you used, what it costs and what's at risk<br>![X-ray](docs/screenshots/xray.jpg) |
+
+Screenshots use demo data: `mcp-hub.example.json` with a few editors switched off and
+sample editor configs (so every kind of dot shows), six demo agents in a demo git project,
+sample skills and memories. Find servers, Find skills and GitHub show public data from
+npm and GitHub. They're in the day palette unless marked night.
+
+## What it is
+
+Every editor keeps its own list of MCP servers, in its own file and format. Meshora keeps
+one list (`mcp-hub.json`) and writes it into each of them, so a server you add once works
+in Claude Code, Claude Desktop, Cursor, VS Code and the rest.
+
+- **Servers**: one list, a dot per editor showing where each server goes, health checks,
+  on/off, and a preview of what a sync would change before anything is written.
+- **Secrets**: tokens live in `.env`, never in the list, and never reach the browser.
+- **Team**: Claude agents in a chat. Mention one to give it a task; anything that changes
+  something waits for your Allow.
+- **GitHub and Costs**: issues and pull requests of your projects, and what the agents
+  spent per agent, per project and per day.
+- **X-ray**: what your editors really have, what you used, what it costs in tokens and
+  which keys are at risk.
+- **Skills and memories**: find, install, read and edit them.
+- **Yours**: it listens on this machine only, backs up a config before writing it, and
+  never removes a server it doesn't manage.
 
 *Formerly MCP Hub. The data files keep their names (`mcp-hub.json`, `~/.mcp-hub`,
 `MCP_HUB_HOME`), so an existing setup keeps working as it is.*
 
-![Team page: agents on the left, the #team chat in the middle, the project column on the right](docs/screenshots/team.jpg)
+## Getting started
 
 ```bash
 npm install
@@ -44,28 +91,6 @@ none of them (`.dockerignore`). The port is published on `127.0.0.1` only; chang
 Don't use every editor? Turn off the ones you don't use (`targets disable windsurf`, or the
 switch on the **Editors** page) and sync leaves their files alone.
 
-## Tests
-
-```bash
-npm test                # 592 tests (backend + dashboard)
-npm run test:coverage   # same, with coverage; fails below 95% on any metric
-```
-
-| Statements | Branches | Functions | Lines |
-|---|---|---|---|
-| 99.9% | 98.7% | 99.4% | 99.9% |
-
-Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
-dashboard (`web/`, run in jsdom). Tests never touch your real configs:
-`tests/setup.ts` points `HOME` and the hub folder at a fresh temp folder before any code
-loads, and `tests/isolation.test.ts` fails the run if any path escapes it. SSH, kubectl,
-npm, the MCP Registry and GitHub are faked; health checks start real `node` processes and a
-local HTTP server.
-The HTML report is written to `coverage/`.
-
-**CI**: `.github/workflows/ci.yml` runs the type checks, the build and the tests with coverage
-on Linux for every push to `main` and every pull request.
-
 ## Commands
 
 | Command | What it does |
@@ -95,10 +120,17 @@ npm run dev -- serve       # http://localhost:3847
 
 For working on the dashboard itself, run `npm run dev -- serve` in one terminal and
 `npm run dev:web` in another, then open http://localhost:5173 (hot reload; `/api` is
-proxied to the hub). The dashboard is light (off-white) by default; **Night vision** at the
-bottom of the sidebar switches to the dark palette. Until you pick, it follows the system
+proxied to the hub). The dashboard is white by day; **Night vision** at the
+bottom of the sidebar switches to the near-black night palette. Until you pick, it follows the system
 setting, and your pick is remembered in the browser. It's a Vite + React + TypeScript app in `web/` that shares
 `src/types.ts` with the backend; `npm run typecheck:web` checks it.
+
+**Colours.** Every colour is a token at the top of `web/src/styles.css`, once for day and
+once for night; components only ever use `var(--…)`. One accent (cobalt blue) marks what
+you can act on and the matrix dots; green, amber and red only mean ok, careful and wrong.
+Text is at least 4.5:1 against its background and input borders, switches and focus rings
+at least 3:1 (WCAG AA), in both modes. The only colours outside that file are the favicon
+and the X-ray share card, which are saved as pictures and can't read CSS variables.
 
 ### Reading the Servers matrix
 
@@ -109,7 +141,7 @@ off on the **Editors** page get no column).
 
 #### The filled dot: "the hub syncs this server to this editor"
 
-A **filled amber dot** means one thing: this editor is in the server's `targets` in
+A **filled blue dot** means one thing: this editor is in the server's `targets` in
 `mcp-hub.json`, so the hub is responsible for this server in this editor's config. It's
 a statement about what the hub *will write*, not about what the editor's file contains
 right now.
@@ -131,9 +163,11 @@ right now.
 In the screenshots, `memory` targets `"*"`, so it's filled in all five columns. Claude
 Code and the Claude config already have it but with older `args`, so the Changes page
 shows `~ memory` (update) for them, and `+ memory` (add) for Claude Desktop, VS Code and
-Cursor, whose files don't have it yet. `directus` and `github` are filled under Claude
-Code but don't appear on the Changes page at all: their tokens aren't set in `.env`, so
-sync holds them back.
+Cursor, whose files don't have it yet. `directus`, `github`, `my-vps` and
+`local-server` are filled under Claude Code but aren't in its file yet, so each shows as
+`+`; `directus` shows as `+` under Cursor too. `fetch` is filled under Claude Code and
+Cursor but doesn't appear on the Changes page at all: both files already have it exactly
+as the hub does, so sync has nothing to write.
 
 ![Changes page: the filled dots a sync would still add or update](docs/screenshots/changes.jpg)
 
@@ -141,10 +175,10 @@ sync holds them back.
 
 | Dot | Meaning | What sync does |
 |---|---|---|
-| **Filled** (amber) | The hub syncs this server to this editor (see above). | Adds or updates it; skips it while a `.env` var is missing. |
-| **Dashed ring** (amber) | The editor's file already has this server, but its `targets` don't include the editor, so the hub doesn't manage it there. | Nothing: it's kept as "unmanaged". To manage it, add the editor to the server's targets (re-running `import` does this too), and the dot becomes filled. |
+| **Filled** (blue) | The hub syncs this server to this editor (see above). | Adds or updates it; skips it while a `.env` var is missing. |
+| **Dashed ring** (blue) | The editor's file already has this server, but its `targets` don't include the editor, so the hub doesn't manage it there. | Nothing: it's kept as "unmanaged". To manage it, add the editor to the server's targets (re-running `import` does this too), and the dot becomes filled. |
 | **Empty** (grey outline) | Not in the editor's file, and the hub doesn't sync it there. | Nothing. |
-| **Solid ring** (amber outline, faded row) | The server is switched off in the hub but targets this editor: it would be a filled dot when on. | Nothing while it's off. |
+| **Solid ring** (blue outline, faded row) | The server is switched off in the hub but targets this editor: it would be a filled dot when on. | Nothing while it's off. |
 
 In the screenshot, `fetch` and `github` show a dashed ring under Claude Desktop: that file
 has them, but their `targets` only list Claude Code (and Cursor). Hover a dot for a
@@ -152,27 +186,11 @@ tooltip. Matching ignores case and punctuation, so `AbletonMCP` in an editor mat
 hub's `abletonmcp`. Only server names are read from editor configs for this; values never
 leave the hub.
 
-### Pages
-
-Screenshots use demo data: `mcp-hub.example.json` with a few editors switched off and
-sample editor configs (so every kind of dot shows), six demo agents in a demo git project,
-sample skills and memories. Find servers, Find skills and GitHub show public data from
-npm and GitHub. They're in the light palette; **Night vision** switches every page to dark.
+### Adding a server
 
 **Add server** has a paste box: paste an editor's JSON (a whole `mcpServers` block, or a
 single `"name": { … }` entry, trailing commas and all). One server fills the form; several
 can be added in one go.
-
-| | |
-|---|---|
-| **Team**: Claude agents in a chat, with the project they work in on the right<br>![Team](docs/screenshots/team.jpg) | **GitHub**: issues and pull requests of your projects; create, edit, comment, close, merge<br>![GitHub](docs/screenshots/github.jpg) |
-| **Costs**: the agents' tokens and cost per agent, per project and per day; posts to Slack<br>![Costs](docs/screenshots/costs.jpg) | **People**: your password; for the owner and admins, who can log in, their roles, and invites<br>![People](docs/screenshots/people.jpg) |
-| **First visit**: create the owner account; after that everyone logs in<br>![Create the owner account](docs/screenshots/login.jpg) | |
-| **Servers**: which server goes to which editor, health, on/off, remove from the hub<br>![Servers](docs/screenshots/servers.jpg) | **Changes**: which filled dots a sync would still add or update, field names only<br>![Changes](docs/screenshots/changes.jpg) |
-| **Editors**: each config file, an on/off switch per editor, sync with a confirm step<br>![Editors](docs/screenshots/editors.jpg) | **Secrets**: set, replace or remove `.env` tokens, write-only<br>![Secrets](docs/screenshots/secrets.jpg) |
-| **Skills**: read and edit `SKILL.md` files in place<br>![Skills](docs/screenshots/skills.jpg) | **Memories**: read and edit memory files by project<br>![Memories](docs/screenshots/memories.jpg) |
-| **Import**: pull servers in from an editor's config<br>![Import](docs/screenshots/import.jpg) | **Find servers**: the official MCP Registry and npm, page by page; running processes<br>![Find servers](docs/screenshots/find-servers.jpg) |
-| **Find skills**: skills from public GitHub repos, installed into `~/.claude/skills`<br>![Find skills](docs/screenshots/find-skills.jpg) | **X-ray**: what the editors have, what you used, what it costs and what's at risk<br>![X-ray](docs/screenshots/xray.jpg) |
 
 ### Team
 
@@ -443,3 +461,25 @@ else) is caught before an auto-sync writes anything.
 - The hub folder (`mcp-hub.json`, `.env`) is this project when you run from a clone, and
   `~/.mcp-hub` when the hub is installed as a package; override with `MCP_HUB_HOME`.
 - Always run `diff` before `sync`.
+
+## Tests
+
+```bash
+npm test                # 592 tests (backend + dashboard)
+npm run test:coverage   # same, with coverage; fails below 95% on any metric
+```
+
+| Statements | Branches | Functions | Lines |
+|---|---|---|---|
+| 99.9% | 98.7% | 99.4% | 99.9% |
+
+Coverage includes the CLI, API server, sync, adapters, health, discovery, deploy and the
+dashboard (`web/`, run in jsdom). Tests never touch your real configs:
+`tests/setup.ts` points `HOME` and the hub folder at a fresh temp folder before any code
+loads, and `tests/isolation.test.ts` fails the run if any path escapes it. SSH, kubectl,
+npm, the MCP Registry and GitHub are faked; health checks start real `node` processes and a
+local HTTP server.
+The HTML report is written to `coverage/`.
+
+**CI**: `.github/workflows/ci.yml` runs the type checks, the build and the tests with coverage
+on Linux for every push to `main` and every pull request.

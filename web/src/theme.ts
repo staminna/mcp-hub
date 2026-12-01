@@ -14,7 +14,7 @@ export function initialTheme(): Theme {
   return typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
 
-/** Light (off-white) or night vision (dark). Sets <html data-theme> and remembers the choice. */
+/** Light (white) or night vision (dark). Sets <html data-theme> and remembers the choice. */
 export function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, setTheme] = useState<Theme>(initialTheme);
   useEffect(() => {
