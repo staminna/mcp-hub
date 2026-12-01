@@ -41,6 +41,8 @@ export function shareText(s: XraySummary, days: number): string {
 }
 
 const CARD = { width: 1200, height: 630 };
+// The picture is saved as a file, so it cannot read the CSS variables: these repeat the night tokens in styles.css.
+const INK = { bg: "#0b0d10", text: "#eceef2", muted: "#9ba3b0", accent: "#9db1ff" };
 
 /** The card as a picture: the same numbers, laid out at the size link previews use. */
 export function cardSvg(s: XraySummary, days: number): string {
@@ -55,14 +57,14 @@ export function cardSvg(s: XraySummary, days: number): string {
   ];
   const rows = figures.map(([big, small], i) => {
     const x = 80 + (i % 2) * 540, y = 250 + Math.floor(i / 2) * 120;
-    return `<text x="${x}" y="${y}" font-size="64" font-weight="700" fill="#f0a93b">${big}</text>` +
-      `<text x="${x}" y="${y + 36}" font-size="24" fill="#aab3c0">${small}</text>`;
+    return `<text x="${x}" y="${y}" font-size="64" font-weight="700" fill="${INK.accent}">${big}</text>` +
+      `<text x="${x}" y="${y + 36}" font-size="24" fill="${INK.muted}">${small}</text>`;
   }).join("");
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${CARD.width}" height="${CARD.height}" viewBox="0 0 ${CARD.width} ${CARD.height}" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">` +
-    `<rect width="100%" height="100%" fill="#161b24"/>` +
-    `<text x="80" y="120" font-size="44" font-weight="700" fill="#e8ecf2">My MCP setup, X-rayed</text>` +
+    `<rect width="100%" height="100%" fill="${INK.bg}"/>` +
+    `<text x="80" y="120" font-size="44" font-weight="700" fill="${INK.text}">My MCP setup, X-rayed</text>` +
     rows +
-    `<text x="80" y="590" font-size="24" fill="#aab3c0">Measured with Meshora</text>` +
+    `<text x="80" y="590" font-size="24" fill="${INK.muted}">Measured with Meshora</text>` +
     `</svg>`;
 }
 
