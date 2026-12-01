@@ -19,10 +19,11 @@ export function preview(input: unknown): string {
 }
 
 /**
- * Ask the person in the chat whether `agent` may run `tool`. Resolves when they answer,
- * or as "deny" when the task is stopped first.
+ * Ask the person in the chat whether `agent` may run `tool`: a card in the task's chat
+ * (#team when none is given). Resolves when they answer, or as "deny" when the task is
+ * stopped first.
  */
-export async function ask(agent: Agent, taskId: string, tool: string, input: unknown, signal?: AbortSignal): Promise<Decision> {
+export async function ask(agent: Agent, taskId: string, tool: string, input: unknown, signal?: AbortSignal, chat?: string): Promise<Decision> {
   if (!ALWAYS_ASK.includes(tool) && (PRE_ALLOWED.includes(tool) || agent.allowedTools.includes(tool))) return "allow";
   if (signal?.aborted) return "deny";
   // Wait for the answer before the card exists, so even an instant click is never lost
@@ -31,6 +32,7 @@ export async function ask(agent: Agent, taskId: string, tool: string, input: unk
   signal?.addEventListener("abort", () => void decide(id, "deny"), { once: true });
   await post({
     id,
+    chat,
     kind: "approval",
     from: agent.id,
     taskId,

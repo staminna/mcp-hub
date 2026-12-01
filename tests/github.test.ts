@@ -200,6 +200,24 @@ describe("GitHub API", () => {
     expect((await api("GET", "/api/github/repos/a/b/branches")).json).toEqual(["main", "dev"]);
   });
 
+  it("lists every repo the account can reach, page by page and never more than ten pages", async () => {
+    const page = (n: number, from: number) => Array.from({ length: n }, (_, i) => ({ full_name: `octo/r${from + i}`, private: i === 0 }));
+    answer = (_m, p) => ({ json: p.endsWith("&page=1") ? page(100, 0) : page(3, 100) });
+    const r = await api("GET", "/api/github/repos");
+    expect(r.json).toHaveLength(103);
+    expect(r.json[0]).toEqual({ fullName: "octo/r0", private: true });
+    expect(r.json[102]).toEqual({ fullName: "octo/r102", private: false });
+    expect(calls.map((c) => c.url)).toEqual(["/user/repos?per_page=100&sort=pushed&page=1", "/user/repos?per_page=100&sort=pushed&page=2"]);
+
+    calls = [];
+    answer = () => ({ json: page(100, 0) });
+    expect((await api("GET", "/api/github/repos")).json).toHaveLength(1000);
+    expect(calls).toHaveLength(10);
+
+    answer = () => ({ status: 403, json: { message: "API rate limit exceeded" } });
+    expect(await api("GET", "/api/github/repos")).toEqual({ status: 403, json: { error: "GitHub: API rate limit exceeded" } });
+  });
+
   it("lists, creates, edits, closes, comments on and deletes issues", async () => {
     answer = (m, p, body) => {
       if (p.startsWith("/repos/a/b/issues?")) return { json: [rawIssue(1), rawIssue(2, { pull_request: {} })] };

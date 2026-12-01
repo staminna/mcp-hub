@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { FindSkills } from "./FindSkills.tsx";
 import { installFakeApi } from "../test/fakeApi.ts";
 import { renderWithToasts } from "../test/render.tsx";
@@ -112,5 +112,73 @@ describe("FindSkills", () => {
     renderWithToasts(<FindSkills />);
     expect(await screen.findByText("No skill repos are set up")).toBeTruthy();
     await waitFor(() => expect(skillCalls(st)).toEqual([]));
+  });
+
+  it("adds a repo from a URL, opens it, and can take it off the list again", async () => {
+    const st = installFakeApi();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { user } = renderWithToasts(<FindSkills />);
+    await screen.findByText("Work with PDF files");
+    expect(screen.queryByText("Remove from list")).toBeNull(); // built-in repos stay
+
+    await user.type(screen.getByLabelText("GitHub address of a repo or a skill"), "https://github.com/me/my-skills");
+    await user.click(screen.getByRole("button", { name: "Add repo" }));
+    expect(await screen.findByText("me/my-skills is now on the list")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "my-skills" }).getAttribute("aria-selected")).toBe("true");
+    expect((screen.getByLabelText("GitHub address of a repo or a skill") as HTMLInputElement).value).toBe("");
+    expect(st.calls).toContainEqual({ method: "POST", path: "/api/skill-repos", body: { url: "https://github.com/me/my-skills" } });
+
+    await user.click(screen.getByRole("button", { name: "Remove from list" }));
+    await waitFor(() => expect(screen.queryByRole("tab", { name: "my-skills" })).toBeNull());
+    expect(screen.getByRole("tab", { name: "Acme" }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("imports one skill from its GitHub link and shows it installed in its repo's tab", async () => {
+    const st = installFakeApi();
+    const { user } = renderWithToasts(<FindSkills />);
+    await screen.findByText("Work with PDF files");
+    const box = screen.getByLabelText("GitHub address of a repo or a skill") as HTMLInputElement;
+    expect((screen.getByRole("button", { name: "Import skill" }) as HTMLButtonElement).disabled).toBe(true);
+
+    await user.type(box, "https://github.com/acme/skills/tree/main/skills/pdf");
+    await user.click(screen.getByRole("button", { name: "Import skill" }));
+    expect(await screen.findByText("Skill imported")).toBeTruthy();
+    expect(screen.getByText("pdf: 12 files in ~/.claude/skills/pdf")).toBeTruthy();
+    expect(st.calls).toContainEqual({ method: "POST", path: "/api/skill-repos/import", body: { url: "https://github.com/acme/skills/tree/main/skills/pdf" } });
+    expect(box.value).toBe("");
+    // Only the imported skill is listed, and it's marked installed
+    await waitFor(() => expect((screen.getByLabelText("Filter skills") as HTMLInputElement).value).toBe("pdf"));
+    await waitFor(() => expect(within(screen.getByText("pdf", { selector: "h3" }).closest("article")!).getByText("Installed")).toBeTruthy());
+
+    // A skill from a repo that wasn't on the list: its repo becomes a tab
+    st.repoSkills["me/mine"] = [{ id: "notes", repo: "me/mine", dir: "notes", name: "notes", description: "Take notes", files: 2, bytes: 100, installed: false }];
+    await user.type(box, "https://github.com/me/mine/tree/main/notes");
+    await user.click(screen.getByRole("button", { name: "Import skill" }));
+    expect(await screen.findByRole("tab", { name: "mine" })).toBeTruthy();
+    await waitFor(() => expect(screen.getByRole("tab", { name: "mine" }).getAttribute("aria-selected")).toBe("true"));
+    expect(await screen.findByText("Take notes")).toBeTruthy();
+  });
+
+  it("says why a skill couldn't be imported, keeps what was typed, and shows the repo that joined the list", async () => {
+    const st = installFakeApi();
+    const { user } = renderWithToasts(<FindSkills />);
+    await screen.findByText("Work with PDF files");
+    const box = screen.getByLabelText("GitHub address of a repo or a skill") as HTMLInputElement;
+    await user.type(box, "https://github.com/me/other/tree/main/nope");
+    await user.click(screen.getByRole("button", { name: "Import skill" }));
+    expect(await screen.findByText("Couldn't import the skill")).toBeTruthy();
+    expect(box.value).toBe("https://github.com/me/other/tree/main/nope");
+    expect(await screen.findByRole("tab", { name: "other" })).toBeTruthy();
+    expect(st.skillRepos.at(-1)!.repo).toBe("me/other");
+  });
+
+  it("says why a repo couldn't be added and keeps what was typed", async () => {
+    installFakeApi({ fail: { "POST /api/skill-repos": { status: 404, body: '{"error":"GitHub has no public repo called me/nope"}' } } });
+    const { user } = renderWithToasts(<FindSkills />);
+    await screen.findByText("Work with PDF files");
+    await user.type(screen.getByLabelText("GitHub address of a repo or a skill"), "https://github.com/me/nope");
+    await user.click(screen.getByRole("button", { name: "Add repo" }));
+    expect(await screen.findByText("GitHub has no public repo called me/nope")).toBeTruthy();
+    expect((screen.getByLabelText("GitHub address of a repo or a skill") as HTMLInputElement).value).toBe("https://github.com/me/nope");
   });
 });

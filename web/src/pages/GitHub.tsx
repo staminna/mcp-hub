@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { api, type Comment, type GitHubStatus, type Issue, type ItemState, type PullRequest } from "../api.ts";
+import { api, type Comment, type GitHubStatus, type Issue, type ItemState, type PullRequest, type RepoName } from "../api.ts";
 import { navigate } from "../router.ts";
 import { useToast } from "../toast.tsx";
 import { useApi } from "../useApi.ts";
@@ -225,12 +225,24 @@ function Items({ repo, kind }: { repo: string; kind: Kind }) {
 }
 
 export function GitHub({ repo: fromRoute }: { repo?: string }) {
+  const toast = useToast();
   const status = useApi(api.githubStatus, "Couldn't reach GitHub");
   const projects = useApi(api.projects, "Couldn't load the projects");
   const [kind, setKind] = useState<Kind>("issues");
   const [typed, setTyped] = useState("");
+  const [mine, setMine] = useState<RepoName[]>([]);
+  const signedIn = Boolean(status.data?.connected);
+  // Every repo the account can reach, asked for once GitHub says who is signed in
+  useEffect(() => {
+    if (!signedIn) return;
+    api.myRepos().then(setMine, (err: Error) => toast.error("Couldn't list your repositories", err.message));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedIn]);
   const known = [...new Set((projects.data ?? []).map((p) => p.git?.repo).filter((r): r is string => Boolean(r)))];
+  const others = mine.filter((r) => !known.includes(r.fullName));
+  const listed = [...known, ...others.map((r) => r.fullName)];
   const repo = fromRoute ?? known[0];
+  const option = (name: string, isPrivate = false) => <option key={name} value={name}>{name}{isPrivate ? " (private)" : ""}</option>;
 
   if (!status.data || !projects.data) return <Loading label="Connecting to GitHub…" />;
   const s = status.data;
@@ -239,16 +251,18 @@ export function GitHub({ repo: fromRoute }: { repo?: string }) {
     <div className="page page-wide">
       <PageHeader title="GitHub"
         subtitle={s.connected
-          ? <>Issues and pull requests of your projects, signed in as <b>@{s.login}</b> through {SOURCE[s.source!]}. Writes go to GitHub straight away.</>
+          ? <>Issues and pull requests of your projects and of every repo your account can reach, signed in as <b>@{s.login}</b> through {SOURCE[s.source!]}. Writes go to GitHub straight away.</>
           : <>Not connected. Add <code>GITHUB_TOKEN</code> on the Secrets page, or run <code>gh auth login</code>, then reload.{s.error && <> ({s.error})</>}</>} />
       <form className="row gh-repo" onSubmit={(e) => { e.preventDefault(); if (REPO.test(typed.trim())) navigate(`/github/${typed.trim()}`); }}>
-        {known.length > 0 && (
-          <select value={known.includes(repo ?? "") ? repo : ""} onChange={(e) => navigate(`/github/${e.target.value}`)} aria-label="Project">
-            {!known.includes(repo ?? "") && <option value="">Other repo</option>}
-            {known.map((r) => <option key={r} value={r}>{r}</option>)}
+        {listed.length > 0 && (
+          <select value={listed.includes(repo ?? "") ? repo : ""} onChange={(e) => navigate(`/github/${e.target.value}`)} aria-label="Your repositories">
+            {!listed.includes(repo ?? "") && <option value="">{repo ? "Other repo" : "Pick a repo"}</option>}
+            {known.length > 0 && others.length > 0 ? <optgroup label="Your projects">{known.map((r) => option(r))}</optgroup> : known.map((r) => option(r))}
+            {others.length > 0 && <optgroup label="On GitHub">{others.map((r) => option(r.fullName, r.private))}</optgroup>}
           </select>
         )}
-        <input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="owner/repo" aria-label="Repository" />
+        <input className="mono" value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="owner/repo" aria-label="Repository" list="gh-repos" />
+        <datalist id="gh-repos">{listed.map((r) => <option key={r} value={r} />)}</datalist>
         <button className="btn btn-ghost btn-sm" disabled={!REPO.test(typed.trim())}>Open</button>
         {repo && <a className="muted" href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">github.com/{repo} ↗</a>}
       </form>
@@ -258,7 +272,7 @@ export function GitHub({ repo: fromRoute }: { repo?: string }) {
           GitHub CLI login if you've run <code>gh auth login</code>. The token stays on this machine; the page never sees it.
         </Empty>
       ) : !repo ? (
-        <Empty title="No GitHub repo yet">None of your projects has a GitHub remote. Type a repo as owner/name above.</Empty>
+        <Empty title="No GitHub repo yet">None of your projects has a GitHub remote. {mine.length > 0 ? "Pick one of your repositories above, or type one as owner/name." : "Type a repo as owner/name above."}</Empty>
       ) : (
         <>
           <div className="tabs" role="tablist">

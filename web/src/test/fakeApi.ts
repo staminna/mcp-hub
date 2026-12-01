@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { Agent, ChatMessage, Comment, CostReport, Me, SlackStatus, User, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent } from "../api.ts";
+import type { Agent, ChatMessage, Comment, CostReport, Me, SlackStatus, User, GitHubRepo, GitHubStatus, Issue, Project, PullRequest, McpServer, TargetInfo, TargetDiff, SkillEntry, MemoryEntry, DiscoveryResult, SyncResult, HealthResult, SecretVar, SkillRepo, RepoSkill, XrayReport, XrayCost, UpdateItem, UpdateEvent, RepoName, Chat, Attachment, KnowledgeDoc } from "../api.ts";
 
 export interface FakeState {
   servers: McpServer[];
@@ -27,9 +27,16 @@ export interface FakeState {
   importLogs: string[];
   secrets: SecretVar[];
   agents: Agent[];
+  /** Messages of every chat; one without `chat` is in #team */
   chat: ChatMessage[];
+  chats: Chat[];
+  /** Files uploaded to attach to a message */
+  attached: Attachment[];
+  knowledge: KnowledgeDoc[];
   projects: Project[];
   github: GitHubStatus;
+  /** Repos the signed-in GitHub account can reach */
+  myRepos: RepoName[];
   ghRepo: GitHubRepo;
   branches: string[];
   issues: Issue[];
@@ -67,8 +74,12 @@ export function defaultState(): FakeState {
   return {
     agents: [],
     chat: [],
+    chats: [{ id: "team", name: "team", running: 0, waiting: 0 }],
+    attached: [],
+    knowledge: [],
     projects: [],
     github: { connected: false },
+    myRepos: [],
     ghRepo: { fullName: "acme/app", description: "", defaultBranch: "main", private: false, url: "https://github.com/acme/app", openIssues: 1 },
     branches: ["main", "feat/x"],
     issues: [],
@@ -216,7 +227,8 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     const url = new URL(String(input), "http://localhost");
     const method = (init?.method ?? "GET").toUpperCase();
     const path = url.pathname;
-    const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+    // A file is sent as it is; everything else is JSON
+    const body = !init?.body ? undefined : typeof init.body === "string" ? JSON.parse(init.body) : init.body;
     st.calls.push({ method, path, body, query: url.search || undefined });
     const key = `${method} ${path}`;
     if (key in st.delay) await st.delay[key];
@@ -254,7 +266,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (key === "POST /api/agents") {
       const a: Agent = { id: body.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), name: body.name, instructions: body.instructions ?? "",
         servers: body.servers ?? [], cwd: body.cwd || "/hub/workspaces/x", allowedTools: [], canDelegate: Boolean(body.canDelegate),
-        ownBranch: body.ownBranch !== false, ...(body.budget ? { budget: body.budget } : {}) };
+        ownBranch: body.ownBranch !== false, ...(body.budget ? { budget: body.budget } : {}), ...(body.knowledge ? { knowledge: body.knowledge } : {}) };
       st.agents.push(a);
       return json(a, 201);
     }
@@ -267,10 +279,43 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       st.chat = st.chat.filter((x) => x.from !== id && !(x.from === "you" && x.text.includes(`@${id}`)));
       return json({ removed: before - st.chat.length });
     }
-    if (key === "POST /api/chat/new") {
-      st.chat = [];
-      for (const a of st.agents) delete a.sessionId;
+    if (key === "POST /api/agents/draft") {
+      if (!body.knowledge?.length) return json({ error: "Tick at least one document to write from" }, 400);
+      return json({ instructions: `You work from ${body.knowledge.length} document(s).`, costUsd: 0.03 });
+    }
+    if (key === "POST /api/chat/clear") {
+      st.chat = st.chat.filter((x) => (x.chat ?? "team") !== body.chat);
+      if (body.chat === "team") for (const a of st.agents) delete a.sessionId;
       return json({ ok: true });
+    }
+    if (key === "GET /api/chat/list") return json(st.chats);
+    if (key === "POST /api/chat/list") {
+      const id = String(body.name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `chat-${st.chats.length + 1}`;
+      if (st.chats.some((c) => c.id === id)) return json({ error: `There's already a chat called #${id}` }, 409);
+      const made: Chat = { id, name: String(body.name).trim() || id, at: "2026-12-01T12:00:00.000Z", running: 0, waiting: 0 };
+      st.chats.push(made);
+      return json(made, 201);
+    }
+    if ((m = path.match(/^\/api\/chat\/list\/([^/]+)$/)) && method === "DELETE") {
+      st.chats = st.chats.filter((c) => c.id !== m![1]);
+      st.chat = st.chat.filter((x) => (x.chat ?? "team") !== m![1]);
+      return new Response(null, { status: 204 });
+    }
+    if (key === "POST /api/chat/files") {
+      const file = body as File;
+      const kept: Attachment = { id: `f${st.attached.length + 1}`, name: url.searchParams.get("name")!, size: file.size };
+      st.attached.push(kept);
+      return json(kept, 201);
+    }
+    if (key === "GET /api/knowledge") return json(st.knowledge);
+    if (key === "POST /api/knowledge") {
+      const doc: KnowledgeDoc = { id: `k${st.knowledge.length + 1}`, name: url.searchParams.get("name")!, size: (body as File).size, at: "2026-12-01T12:00:00.000Z", usedBy: [] };
+      st.knowledge.push(doc);
+      return json(doc, 201);
+    }
+    if ((m = path.match(/^\/api\/knowledge\/([^/]+)$/)) && method === "DELETE") {
+      st.knowledge = st.knowledge.filter((d) => d.id !== m![1]);
+      return new Response(null, { status: 204 });
     }
     if ((m = path.match(/^\/api\/agents\/([^/]+)$/))) {
       const id = decodeURIComponent(m[1]);
@@ -282,9 +327,11 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       if (resetMemory) delete st.agents[i].sessionId;
       return json(st.agents[i]);
     }
-    if (key === "GET /api/chat") return json(st.chat);
+    if (key === "GET /api/chat") return json(st.chat.filter((x) => (x.chat ?? "team") === (url.searchParams.get("chat") ?? "team")));
     if (key === "POST /api/chat") {
-      const message: ChatMessage = { id: `m${st.chat.length + 1}`, at: "2026-11-30T12:00:00.000Z", from: "you", kind: "text", text: body.text };
+      const attachments = st.attached.filter((f) => body.files?.includes(f.id));
+      const message: ChatMessage = { id: `m${st.chat.length + 1}`, at: "2026-11-30T12:00:00.000Z", chat: body.chat ?? "team", from: "you", kind: "text", text: body.text,
+        ...(attachments.length ? { attachments } : {}) };
       st.chat.push(message);
       const started = st.agents.filter((a) => body.text.includes(`@${a.id}`)).map((a) => a.id);
       return json({ message, started }, 201);
@@ -332,6 +379,7 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
     if (key === "PUT /api/report/slack") { st.slack = { ...st.slack, weekly: body.weekly }; return json(st.slack); }
     if (key === "POST /api/report/slack") return st.slack.configured ? json({ ok: true }) : json({ error: "Add SLACK_WEBHOOK_URL on the Secrets page first" }, 400);
     if (key === "GET /api/github/status") return json(st.github);
+    if (key === "GET /api/github/repos") return json(st.myRepos);
     if ((m = path.match(/^\/api\/github\/repos\/([^/]+\/[^/]+)(\/.*)?$/))) {
       const rest = m[2] ?? "";
       const state = url.searchParams.get("state") ?? "open";
@@ -422,6 +470,18 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return new Response(new ReadableStream({ start(c) { for (const p of parts) c.enqueue(enc.encode(p)); c.close(); } }), { headers: { "Content-Type": "text/event-stream" } });
     }
     if (key === "GET /api/skill-repos") return json(st.skillRepos);
+    if (key === "POST /api/skill-repos") {
+      const [, owner, name] = String(body.url).match(/github\.com\/([^/]+)\/([^/]+)/) ?? [];
+      if (!owner) return json({ error: "That isn't a GitHub repo address." }, 400);
+      const added = { repo: `${owner}/${name}`, label: name, description: "Added", custom: true };
+      st.skillRepos.push(added);
+      st.repoSkills[added.repo] = [];
+      return json(added, 201);
+    }
+    if (key === "DELETE /api/skill-repos") {
+      st.skillRepos = st.skillRepos.filter((r) => r.repo !== url.searchParams.get("repo"));
+      return json({ ok: true });
+    }
     if (key === "GET /api/skill-repos/skills") {
       const list = st.repoSkills[url.searchParams.get("repo")!];
       return list ? json(list) : json({ error: "Unknown skills repo" }, 400);
@@ -432,6 +492,15 @@ export function installFakeApi(overrides: Partial<FakeState> = {}): FakeState {
       return json({ id: s.id, path: `~/.claude/skills/${s.id}`, files: s.files }, 201);
     }
     if (path.startsWith("/api/import/")) return json({ logs: st.importLogs });
+    if (key === "POST /api/skill-repos/import") {
+      const [, repo, dir] = String(body.url).match(/github\.com\/([^/]+\/[^/]+)\/tree\/[^/]+\/(.+)$/) ?? [];
+      const added = Boolean(repo) && !st.skillRepos.some((r) => r.repo === repo);
+      if (added) { st.skillRepos.push({ repo, label: repo.split("/")[1], description: "Added by you.", custom: true }); st.repoSkills[repo] ??= []; }
+      const s = (st.repoSkills[repo] ?? []).find((k) => k.dir === dir);
+      if (!s) return json({ error: "That link doesn't point at a skill's folder" }, 404);
+      s.installed = true;
+      return json({ id: s.id, path: `~/.claude/skills/${s.id}`, files: s.files, repo, added }, 201);
+    }
     if ((m = path.match(/^\/api\/(skills|memories)(\/file)?$/))) {
       if (!m[2]) return json(m[1] === "skills" ? st.skills : st.memories);
       if (method === "GET") {

@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync } from "fs";
 import { join } from "path";
-import { SKILL_REPOS, SkillRepoError, installRepoSkill, listRepoSkills, skillRepoCache } from "../src/content/skillRepos.js";
+import {
+  CUSTOM_REPOS_PATH, SKILL_REPOS, SkillRepoError, addSkillRepo, allSkillRepos, importSkill, installRepoSkill, listRepoSkills, parseRepoUrl,
+  removeSkillRepo, skillRepoCache,
+} from "../src/content/skillRepos.js";
 import { skillDirs } from "../src/content/markdown.js";
 import { read, remove, write } from "./helpers.js";
 
@@ -201,5 +204,134 @@ describe("installRepoSkill", () => {
     add("skills/pdf/notes/inner.md", "inside it");
     await expect(installRepoSkill(REPO, "pdf")).rejects.toThrow();
     expect(readdirSync(root)).toEqual([]);
+  });
+});
+
+describe("parseRepoUrl", () => {
+  it("reads owner/name from the ways a GitHub repo gets pasted", () => {
+    for (const url of [
+      "https://github.com/acme/tools", "http://www.github.com/acme/tools/", "github.com/acme/tools.git",
+      "https://github.com/acme/tools/tree/main/skills/pdf", "https://github.com/acme/tools?tab=readme", "git@github.com:acme/tools.git",
+      "  acme/tools  ",
+    ]) expect(parseRepoUrl(url)).toBe("acme/tools");
+  });
+
+  it("refuses other sites and anything that isn't a repo", () => {
+    expect(() => parseRepoUrl("https://gitlab.com/acme/tools")).toThrow("Only GitHub repos can be added");
+    expect(() => parseRepoUrl("https://example.com/skills.zip")).toThrow("Only GitHub repos can be added");
+    for (const bad of ["", "acme", "https://github.com/acme", "github.com/-acme/tools", "acme/..", "acme/to ols"]) {
+      expect(() => parseRepoUrl(bad), bad).toThrow(SkillRepoError);
+    }
+  });
+});
+
+describe("repos added from a URL", () => {
+  const ADDED = "Acme/Tools";
+  let exists: boolean;
+  const addedFetch = vi.fn(async (input: unknown) => {
+    const url = String(input);
+    if (url.startsWith("https://api.github.com/repos/acme/tools") && !url.includes("/git/trees")) {
+      return exists ? new Response(JSON.stringify({ full_name: ADDED, description: "Acme's skills" })) : new Response("", { status: 404 });
+    }
+    if (url === `https://api.github.com/repos/${ADDED}/git/trees/HEAD?recursive=1`) return new Response(JSON.stringify({ tree }));
+    const path = decodeURIComponent(url.replace(`https://raw.githubusercontent.com/${ADDED}/HEAD/`, ""));
+    return path in files ? new Response(files[path]) : new Response("", { status: 404 });
+  });
+
+  beforeEach(() => {
+    remove(CUSTOM_REPOS_PATH);
+    exists = true;
+    addedFetch.mockClear();
+    vi.stubGlobal("fetch", addedFetch);
+  });
+
+  it("checks the repo on GitHub, saves it with GitHub's spelling, and lists and installs from it", async () => {
+    const added = await addSkillRepo("https://github.com/acme/tools");
+    expect(added).toEqual({ repo: ADDED, label: "Tools", description: "Acme's skills", custom: true });
+    expect(JSON.parse(read(CUSTOM_REPOS_PATH))).toEqual({ repos: [{ repo: ADDED, label: "Tools", description: "Acme's skills" }] });
+
+    const all = await allSkillRepos();
+    expect(all.slice(0, SKILL_REPOS.length)).toEqual(SKILL_REPOS);
+    expect(all.at(-1)).toEqual(added);
+
+    expect((await listRepoSkills(ADDED)).map((s) => s.id)).toEqual(["pdf"]);
+    const done = await installRepoSkill(ADDED, "pdf");
+    expect(readFileSync(join(done.path, "SKILL.md"), "utf-8")).toContain("PDF tools");
+  });
+
+  it("won't add the same repo twice, a built-in one, or one GitHub doesn't have", async () => {
+    await addSkillRepo("acme/tools");
+    await expect(addSkillRepo("github.com/ACME/tools")).rejects.toMatchObject({ status: 409, message: "Acme/Tools is already on the list" });
+    await expect(addSkillRepo("https://github.com/anthropics/skills")).rejects.toThrow("anthropics/skills is already on the list");
+
+    remove(CUSTOM_REPOS_PATH);
+    exists = false;
+    await expect(addSkillRepo("acme/tools")).rejects.toMatchObject({ status: 404, message: "GitHub has no public repo called acme/tools" });
+    expect(existsSync(CUSTOM_REPOS_PATH)).toBe(false);
+  });
+
+  it("won't add a repo without skills", async () => {
+    tree = [{ path: "README.md", mode: "100644", type: "blob", size: 1 }];
+    await expect(addSkillRepo("acme/tools")).rejects.toThrow("Acme/Tools has no skills: no folder in it holds a SKILL.md");
+    expect(existsSync(CUSTOM_REPOS_PATH)).toBe(false);
+  });
+
+  it("removes only repos you added, and keeps skills installed from them", async () => {
+    await addSkillRepo("acme/tools");
+    await installRepoSkill(ADDED, "pdf");
+    await removeSkillRepo(ADDED);
+    expect((await allSkillRepos()).map((r) => r.repo)).toEqual(SKILL_REPOS.map((r) => r.repo));
+    expect(existsSync(join(root, "pdf", "SKILL.md"))).toBe(true);
+    await expect(listRepoSkills(ADDED)).rejects.toThrow("Unknown skills repo: Acme/Tools");
+
+    await expect(removeSkillRepo("anthropics/skills")).rejects.toThrow("anthropics/skills is built in and can't be removed");
+    await expect(removeSkillRepo("nobody/here")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("imports the one skill a link points at, putting its repo on the list first", async () => {
+    add("skills/docx/SKILL.md", "---\nname: Word\n---\n");
+    const done = await importSkill("https://github.com/acme/tools/tree/main/skills/pdf");
+    expect(done).toEqual({ id: "pdf", path: join(root, "pdf"), files: 2, repo: ADDED, added: true });
+    expect(read(join(root, "pdf", "SKILL.md"))).toContain("PDF tools");
+    expect((await allSkillRepos()).at(-1)!.repo).toBe(ADDED);
+
+    // A link to the SKILL.md itself, on a branch whose name has a slash, with a query: same folder
+    const again = await importSkill("https://github.com/acme/tools/blob/feature/x/skills/docx/SKILL.md?plain=1");
+    expect(again).toMatchObject({ id: "docx", repo: ADDED, added: false });
+    expect(JSON.parse(read(CUSTOM_REPOS_PATH)).repos).toHaveLength(1);
+    // Still never replaces what's there
+    await expect(importSkill("github.com/acme/tools/tree/main/skills/pdf")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("imports from a link to a repo that holds a single skill, and asks for a folder when it holds more", async () => {
+    expect(await importSkill("https://github.com/acme/tools")).toMatchObject({ id: "pdf", added: true });
+    remove(root);
+    skillRepoCache.clear();
+    add("skills/docx/SKILL.md", "---\nname: Word\n---\n");
+    await expect(importSkill("acme/tools")).rejects.toMatchObject({
+      status: 404, message: "Acme/Tools holds 2 skills. Paste the link to one skill's folder instead. Acme/Tools is on your list: pick the skill from its tab.",
+    });
+  });
+
+  it("says when a link points at no skill, and that its repo is on the list now", async () => {
+    await expect(importSkill("https://github.com/acme/tools/tree/main/skills/nope")).rejects.toMatchObject({
+      status: 404, message: "That link doesn't point at a skill's folder in Acme/Tools. Acme/Tools is on your list now: pick the skill from its tab.",
+    });
+    expect((await allSkillRepos()).at(-1)!.repo).toBe(ADDED);
+    // A path that isn't valid percent-encoding is matched as it stands
+    await expect(importSkill("https://github.com/acme/tools/tree/main/skills/%E0%A4%A")).rejects.toThrow("doesn't point at a skill's folder");
+    // Only GitHub, and only repos that exist and hold skills
+    await expect(importSkill("https://example.com/pdf.zip")).rejects.toThrow("Only GitHub repos can be added");
+    remove(CUSTOM_REPOS_PATH);
+    exists = false;
+    await expect(importSkill("https://github.com/acme/tools/tree/main/skills/pdf")).rejects.toMatchObject({ status: 404 });
+    expect(existsSync(join(root, "pdf"))).toBe(false);
+  });
+
+  it("ignores a broken or hand-edited list file", async () => {
+    write(CUSTOM_REPOS_PATH, "not json");
+    expect(await allSkillRepos()).toEqual(SKILL_REPOS);
+    write(CUSTOM_REPOS_PATH, JSON.stringify({ repos: [{ repo: "../etc" }, { repo: "ok/one" }, null, "x"] }));
+    expect((await allSkillRepos()).at(-1)).toEqual({ repo: "ok/one", label: "one", description: "", custom: true });
   });
 });

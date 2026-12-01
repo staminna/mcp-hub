@@ -64,6 +64,10 @@ cp .env.example .env                   # your secrets (gitignored)
 npm run dev -- <command>               # or: npm run build && node dist/index.js <command>
 ```
 
+To type `meshora <command>` from any folder, run `npm run build && npm link` once
+(`npm unlink -g meshora` undoes it). The command runs this clone's build, so run
+`npm run build` again after changing the source.
+
 Already have servers in an editor? `npm run dev -- import --from claude-code` pulls them in
 and moves any tokens it finds into `.env`.
 
@@ -74,7 +78,7 @@ docker compose up -d --build   # http://localhost:3847, this machine only
 ```
 
 `docker-compose.yml` builds the `meshora:1.2.0` image and keeps your data on the host:
-`mcp-hub.json`, `.env`, `agents.json`, `chat/` and `workspaces/` stay in this folder (or
+`mcp-hub.json`, `.env`, `agents.json`, `chat/`, `knowledge/` and `workspaces/` stay in this folder (or
 the one in `MCP_HUB_DATA`), so the container and `npm run dev` share them. The image holds
 none of them (`.dockerignore`). The port is published on `127.0.0.1` only; change it with
 `MCP_HUB_PORT`.
@@ -194,7 +198,7 @@ can be added in one go.
 
 ### Team
 
-A Slack-style channel, **#team**, where you work with Claude agents. Each agent is Claude
+Slack-style chats, starting with **#team**, where you work with Claude agents. Each agent is Claude
 (through the [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk),
 using your `claude login`, no API key) with its own instructions, its own folder and only
 the hub servers you tick for it.
@@ -212,11 +216,27 @@ the hub servers you tick for it.
 - **Agents delegate.** An agent with delegation on gets `list_agents` and `delegate_task`:
   it hands work to the best agent and gets the answer back, at most 3 levels deep. Any
   agent can propose a new one with `create_agent`, which always waits for your Allow.
-- Each agent remembers the channel between tasks. **Forget conversation** (on its card)
-  stops it, wipes its memory and deletes its part of #team: everything it posted and your
-  messages that mention only it.
-- **New chat** (top of #team) stops every task, empties the channel and wipes every
-  agent's memory. The old channel is kept on disk as `chat/team-<time>.jsonl`.
+- **Several chats.** **New chat** adds another chat next to #team (give it a name, or
+  leave it empty for `chat-2`, `chat-3`…) and you switch between them with the tabs. Each
+  chat has its own history, and an agent remembers each chat on its own, so a side
+  question doesn't fill up the memory of the main one. A tab shows a number when a
+  request waits for your answer there, and a light while an agent works there.
+- **Clear chat** stops that chat's tasks, empties it and wipes what agents remember of it;
+  its messages are kept on disk as `chat/<chat>-<time>.jsonl`. **Delete chat** does the
+  same and takes the chat off the list (#team can be cleared, never deleted).
+  **Forget conversation** (on an agent's card) stops the agent, wipes its memory of every
+  chat and deletes its part of them: everything it posted and your messages that mention
+  only it.
+- **Attach files** to a message with **Attach**, or paste a screenshot: PDF, Word (.docx),
+  Markdown, text, CSV, JSON and pictures, 25 MB each, 10 a message. The agents you mention
+  are told where the files are and read them themselves; a Word document also gets a
+  plain-text copy, because that is what an agent can read. Files open again from the
+  message, always as a download.
+- **Documents it may read.** Tick knowledge base documents on an agent (see
+  [Knowledge](#knowledge)) and it reads the ones a task needs. **Write “What it does” from
+  them** has Claude draft the agent's description from the ticked documents, for you to
+  edit: it may only read those documents, saves nothing, and costs a few cents (at most
+  $0.50; the notice says how much). **Edit** on an agent's card changes all of this later.
 - **Each agent works on its own branch.** When its folder is a git repo, it gets its own
   worktree on `meshora/<name>` (in the hub's `worktrees/`), made on its first task and
   reused after that. It never edits your checkout or another agent's files, and its
@@ -228,8 +248,9 @@ the hub servers you tick for it.
   **Change caps** on its card; the card shows today's spend against the cap. Costs are
   Claude's own estimates.
 - One task per agent at a time; a task stops after 30 turns.
-- Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages,
-  plus old channels), `workspaces/`, `worktrees/` and `usage/` (the cost ledger).
+- Stored in the hub folder, gitignored: `agents.json`, `chat/` (the latest 1000 messages
+  of each chat, old ones, and attachments in `chat/files/`), `knowledge/`, `workspaces/`,
+  `worktrees/` and `usage/` (the cost ledger).
   Removing an agent leaves its worktree and branch, which may hold its work. After a
   restart, nothing is running or waiting.
 
@@ -244,6 +265,21 @@ agents work in; pick another from the list (the Meshora folder and every agent's
   (its context), the tokens it has used and what that cost, with a total. "fresh" means
   it starts its next task without memory.
 - **Status**: who Meshora is signed in to GitHub as, and how many agents are working.
+
+### Knowledge
+
+Documents your agents can read: PDF, Word (.docx), Markdown and text, up to 25 MB each.
+
+- **Add documents** on the Knowledge page, once. Then tick a document on each agent that
+  may read it (New agent, or **Edit** on its card, on the Team page). The page lists which
+  agents read each document.
+- An agent is told where its documents are and opens the ones a task needs, so a long
+  handbook costs nothing until it is used. PDFs are read as they are; a Word document is
+  read from a plain-text copy made when you add it (one that holds no text is refused).
+- **Remove** deletes the document and unticks it on its agents.
+- Documents stay on this machine, in `knowledge/` in the hub folder (gitignored, and kept
+  out of the Docker image). Only the kinds above are taken, a file must be what its name
+  says, and nothing uploaded is ever run.
 
 ### Accounts
 
@@ -286,8 +322,11 @@ tables per agent (with its share) and per project (which agents worked there).
 
 ### GitHub
 
-Issues and pull requests of your projects' GitHub repos, or any repo you type as
-`owner/name`.
+Issues and pull requests of your projects' GitHub repos, of every repo your account can
+reach, or of any repo you type as `owner/name`. The dropdown lists your projects' repos
+first, then all the others (your own, ones shared with you and your organisations', the
+most recently pushed first, up to 1,000); the box next to it suggests the same repos as
+you type.
 
 - **Issues**: list (open, closed, all), create, edit title and description, comment,
   close, reopen, and delete (deleting needs admin rights on the repo; it asks first).
@@ -388,7 +427,13 @@ A server reached by URL can have `headers`, written like `env`:
 **Find skills** has one tab per public GitHub repo (`anthropics/skills`,
 `obra/superpowers`, `vercel-labs/agent-skills`, `huggingface/skills`, `openai/skills`,
 `ComposioHQ/awesome-claude-skills`), 60 skills a page. It lists every skill in the repo and installs one by copying its folder into `~/.claude/skills`; the skill then
-shows up on the Skills page. The list of repos is in `src/content/skillRepos.ts`.
+shows up on the Skills page. The built-in repos are in `src/content/skillRepos.ts`. Paste
+a GitHub link in the box at the top to go beyond them: **Add repo** puts a public repo on
+the list as a tab of its own (kept in `skill-repos.json`), and **Import skill** installs
+the one skill a link points at, such as
+`https://github.com/owner/name/tree/main/skills/pdf` (a link to a repo that holds a single
+skill works too). Importing puts the skill's repo on the list first, so the rules below
+hold for it as well.
 
 The dashboard listens on `127.0.0.1` only (`--host` to change that, with a warning),
 rejects requests for other host names, and refuses changes coming from other websites.
@@ -447,8 +492,9 @@ else) is caught before an auto-sync writes anything.
   no claude.ai connectors from your login, no skills and no auto-memory. The agents API and the live stream send
   server ids, never `.env` values.
 - Skills/memories: only existing `.md` files inside those folders can be edited.
-- **Find skills only downloads from the repos on its list**, never from an address the
-  browser sends. It never replaces a skill you already have, never runs what it copies,
+- **Find skills only downloads from the repos on its list**: the built-in ones and the
+  public GitHub repos you added, also when a skill is imported from a link (its repo joins
+  the list first). Nothing else is ever fetched: no other site, no zip. It never replaces a skill you already have, never runs what it copies,
   and refuses a skill that holds symlinks, submodules, more than 300 files or 20 MB. A
   skill can still bring scripts that Claude may run later, so read it first. GitHub allows
   60 anonymous requests an hour; each repo's list is kept for 10 minutes to stay under it.

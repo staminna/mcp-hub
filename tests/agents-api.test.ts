@@ -114,7 +114,7 @@ describe("forget and new chat", () => {
     expect((await readChat()).some((m) => m.from === "ana")).toBe(false);
   });
 
-  it("new chat empties #team, keeps the old one on disk, wipes memories and tells the stream", async () => {
+  it("clearing #team empties it, keeps the old one on disk, wipes memories and tells the stream", async () => {
     await api("POST", "/api/agents", { name: "Ana" });
     await api("PUT", "/api/agents/ana", { sessionId: "s-1" });
     await api("POST", "/api/chat", { text: "before" });
@@ -122,7 +122,7 @@ describe("forget and new chat", () => {
     const res = await fetch(base + "/api/chat/stream", { signal: ctrl.signal });
     const reader = res.body!.getReader();
     const decoder = new TextDecoder();
-    expect((await api("POST", "/api/chat/new")).json).toEqual({ ok: true });
+    expect((await api("POST", "/api/chat/clear")).json).toEqual({ ok: true });
     let text = "";
     while (!text.includes("event: reset")) text += decoder.decode((await reader.read()).value);
     ctrl.abort();
@@ -136,7 +136,7 @@ describe("forget and new chat", () => {
     // a second new chat with nothing on disk is fine
     remove(CHAT_PATH);
     forgetChat();
-    expect((await api("POST", "/api/chat/new")).status).toBe(200);
+    expect((await api("POST", "/api/chat/clear")).status).toBe(200);
   });
 });
 

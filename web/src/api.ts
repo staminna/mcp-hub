@@ -90,6 +90,8 @@ export interface Agent {
   cwd: string;
   allowedTools: string[];
   canDelegate: boolean;
+  /** Knowledge base documents (their ids) it may read. */
+  knowledge?: string[];
   sessionId?: string;
   running?: boolean;
   usage?: { tasks: number; inputTokens: number; outputTokens: number; costUsd: number; context: number; day?: string; dayCostUsd?: number };
@@ -104,9 +106,19 @@ export interface Limits { maxTurns: number; maxDepth: number; taskUsd: number; d
 export type NewAgent = Partial<Omit<Agent, "id">> & { name: string };
 export interface AgentBranch { agent: string; branch: string; changes: number; ahead: number }
 
+/** A file sent along with a chat message. */
+export interface Attachment { id: string; name: string; size: number }
+/** A chat: #team, or one you made. `running` and `waiting` count its tasks and unanswered requests. */
+export interface Chat { id: string; name: string; at?: string; running: number; waiting: number }
+/** A knowledge base document, with the ids of the agents that may read it. */
+export interface KnowledgeDoc { id: string; name: string; size: number; at: string; text?: boolean; usedBy: string[] }
+export const DEFAULT_CHAT = "team";
+
 export interface ChatMessage {
   id: string;
   at: string;
+  /** The chat it's in; #team when left out. */
+  chat?: string;
   from: string;
   kind: "text" | "task" | "approval" | "error";
   text: string;
@@ -118,6 +130,7 @@ export interface ChatMessage {
   /** The logged-in person who wrote it, or who answered an approval. */
   author?: string;
   decidedBy?: string;
+  attachments?: Attachment[];
 }
 
 /** A folder the team works in: the hub's own and each agent's, with its git state. */
@@ -143,6 +156,8 @@ export interface Project {
 
 export interface GitHubStatus { connected: boolean; login?: string; source?: ".env" | "environment" | "gh"; error?: string }
 export interface GitHubRepo { fullName: string; description: string; defaultBranch: string; private: boolean; url: string; openIssues: number }
+/** One of the repos the signed-in GitHub account can reach. */
+export interface RepoName { fullName: string; private: boolean }
 export interface Issue {
   number: number; title: string; body: string; state: string; author: string; labels: string[];
   comments: number; createdAt: string; updatedAt: string; url: string;
@@ -178,10 +193,12 @@ export interface Invite { code: string; expires: string; role: Role }
 export const LOGGED_OUT = "meshora:logged-out";
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  // A file goes as it is; anything else as JSON
+  const file = typeof Blob !== "undefined" && body instanceof Blob;
   const res = await fetch(path, {
     method,
-    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: body === undefined ? undefined : { "Content-Type": file ? "application/octet-stream" : "application/json" },
+    body: body === undefined ? undefined : file ? body : JSON.stringify(body),
   });
   if (res.status === 401 && !path.startsWith("/api/auth/")) window.dispatchEvent(new Event(LOGGED_OUT));
   if (!res.ok) {
@@ -199,6 +216,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 }
 
 const q = encodeURIComponent;
+
+/** Upload one file: the file is the request's body and its name goes in the address. */
+const sendFile = <T>(path: string, file: File) => request<T>("POST", `${path}?name=${q(file.name)}`, file);
 
 export const api = {
   servers: () => request<McpServer[]>("GET", "/api/servers"),
@@ -278,7 +298,18 @@ export const api = {
   updateAgent: (id: string, a: Partial<Omit<Agent, "budget">> & { resetMemory?: boolean; budget?: Agent["budget"] | null }) => request<Agent>("PUT", `/api/agents/${q(id)}`, a),
   deleteAgent: (id: string) => request<void>("DELETE", `/api/agents/${q(id)}`),
   forgetAgent: (id: string) => request<{ removed: number }>("POST", `/api/agents/${q(id)}/forget`),
-  newChat: () => request<{ ok: true }>("POST", "/api/chat/new"),
+  draftRole: (a: { name: string; instructions: string; knowledge: string[] }) =>
+    request<{ instructions: string; costUsd: number }>("POST", "/api/agents/draft", a),
+
+  knowledge: () => request<KnowledgeDoc[]>("GET", "/api/knowledge"),
+  addKnowledge: (file: File) => sendFile<KnowledgeDoc>("/api/knowledge", file),
+  removeKnowledge: (id: string) => request<void>("DELETE", `/api/knowledge/${q(id)}`),
+
+  chats: () => request<Chat[]>("GET", "/api/chat/list"),
+  createChat: (name: string) => request<Chat>("POST", "/api/chat/list", { name }),
+  deleteChat: (id: string) => request<void>("DELETE", `/api/chat/list/${q(id)}`),
+  clearChat: (chat: string) => request<{ ok: true }>("POST", "/api/chat/clear", { chat }),
+  attach: (file: File) => sendFile<Attachment>("/api/chat/files", file),
 
   projects: () => request<Project[]>("GET", "/api/projects"),
   report: (days = 7) => request<CostReport>("GET", `/api/report?days=${days}`),
@@ -286,6 +317,7 @@ export const api = {
   setWeekly: (weekly: boolean) => request<SlackStatus>("PUT", "/api/report/slack", { weekly }),
   sendReport: (days = 7) => request<{ ok: true }>("POST", "/api/report/slack", { days }),
   githubStatus: () => request<GitHubStatus>("GET", "/api/github/status"),
+  myRepos: () => request<RepoName[]>("GET", "/api/github/repos"),
   repo: (repo: string) => request<GitHubRepo>("GET", `/api/github/repos/${repo}`),
   branches: (repo: string) => request<string[]>("GET", `/api/github/repos/${repo}/branches`),
   issues: (repo: string, state: ItemState = "open") => request<Issue[]>("GET", `/api/github/repos/${repo}/issues?state=${state}`),
@@ -303,16 +335,22 @@ export const api = {
     request<PullRequest>("PATCH", `/api/github/repos/${repo}/pulls/${n}`, p),
   merge: (repo: string, n: number, method: "merge" | "squash" | "rebase") =>
     request<{ merged: boolean; message: string; sha: string }>("PUT", `/api/github/repos/${repo}/pulls/${n}/merge`, { method }),
-  chat: () => request<ChatMessage[]>("GET", "/api/chat"),
-  say: (text: string) => request<{ message: ChatMessage; started: string[] }>("POST", "/api/chat", { text }),
+  chat: (chat = DEFAULT_CHAT) => request<ChatMessage[]>("GET", `/api/chat?chat=${q(chat)}`),
+  say: (text: string, chat = DEFAULT_CHAT, files: string[] = []) =>
+    request<{ message: ChatMessage; started: string[] }>("POST", "/api/chat", { text, chat, ...(files.length ? { files } : {}) }),
   decide: (id: string, decision: "allow" | "deny" | "always") =>
     request<{ ok: true }>("POST", `/api/chat/approvals/${q(id)}`, { decision }),
   stopTask: (id: string) => request<{ ok: true }>("POST", `/api/chat/tasks/${q(id)}/stop`),
 
   skillRepos: () => request<SkillRepo[]>("GET", "/api/skill-repos"),
+  addSkillRepo: (url: string) => request<SkillRepo>("POST", "/api/skill-repos", { url }),
+  removeSkillRepo: (repo: string) => request<{ ok: true }>("DELETE", `/api/skill-repos?repo=${q(repo)}`),
   repoSkills: (repo: string) => request<RepoSkill[]>("GET", `/api/skill-repos/skills?repo=${q(repo)}`),
   installSkill: (repo: string, id: string) =>
     request<{ id: string; path: string; files: number }>("POST", "/api/skill-repos/install", { repo, id }),
+  /** Install the one skill a GitHub link points at; its repo joins the list if it wasn't on it. */
+  importSkill: (url: string) =>
+    request<{ id: string; path: string; files: number; repo: string; added: boolean }>("POST", "/api/skill-repos/import", { url }),
 };
 
 /** Which targets a server syncs to, given the list of all targets. */

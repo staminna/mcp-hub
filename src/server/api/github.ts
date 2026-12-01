@@ -96,6 +96,21 @@ githubRouter.get("/status", route(async (_req, res) => {
   }
 }));
 
+/** GitHub hands out 100 repos a page; ten pages is every repo for almost anyone. */
+const REPO_PAGES = 10;
+
+// Every repo the signed-in account can reach: its own, ones shared with it and its
+// organisations', the most recently pushed first
+githubRouter.get("/repos", gh(async (_req, res) => {
+  const repos: { fullName: string; private: boolean }[] = [];
+  for (let page = 1; page <= REPO_PAGES; page++) {
+    const batch = await github<{ full_name: string; private: boolean }[]>("GET", `/user/repos?per_page=100&sort=pushed&page=${page}`);
+    repos.push(...batch.map((r) => ({ fullName: r.full_name, private: Boolean(r.private) })));
+    if (batch.length < 100) break;
+  }
+  res.json(repos);
+}));
+
 githubRouter.get("/repos/:owner/:repo", gh(async (req, res) => {
   const p = repoPath(req, res);
   if (!p) return;

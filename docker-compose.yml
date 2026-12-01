@@ -2,7 +2,7 @@
 #
 #   docker compose up -d --build
 #
-# Your data (mcp-hub.json, .env, agents.json, chat/, workspaces/) stays in MCP_HUB_DATA on
+# Your data (mcp-hub.json, .env, agents.json, chat/, knowledge/, workspaces/) stays in MCP_HUB_DATA on
 # the host, by default this folder, so the container and `npm run dev` share it.
 # Nothing private is copied into the image (see .dockerignore).
 services:

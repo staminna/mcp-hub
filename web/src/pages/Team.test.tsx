@@ -1,18 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Team, dayLabel, mentionAt } from "./Team.tsx";
 import { installFakeApi } from "../test/fakeApi.ts";
 import { renderWithToasts } from "../test/render.tsx";
-import type { Agent, ChatMessage } from "../api.ts";
+import type { Agent, Chat, ChatMessage, KnowledgeDoc } from "../api.ts";
 
 /** A stand-in for the browser's EventSource: tests push messages through `emit`. */
 class FakeStream {
   static last: FakeStream | null = null;
   onmessage: ((e: { data: string }) => void) | null = null;
-  listeners: Record<string, () => void> = {};
+  listeners: Record<string, (e?: { data: string }) => void> = {};
   closed = false;
-  addEventListener(type: string, fn: () => void) { this.listeners[type] = fn; }
-  reset() { act(() => this.listeners.reset?.()); }
+  addEventListener(type: string, fn: (e?: { data: string }) => void) { this.listeners[type] = fn; }
+  /** Messages were removed: in one chat when it's named, as the server does, or without saying where. */
+  reset(chat?: string) { act(() => this.listeners.reset?.(chat ? { data: JSON.stringify({ chat }) } : undefined)); }
+  /** The list of chats changed. */
+  chats() { act(() => { this.listeners.chats?.(); }); }
   constructor(public url: string) { FakeStream.last = this; }
   close() { this.closed = true; }
   emit(m: ChatMessage) { act(() => this.onmessage?.({ data: JSON.stringify(m) })); }
@@ -22,6 +25,10 @@ const agent = (o: Partial<Agent> & { id: string }): Agent => ({
   name: o.id[0].toUpperCase() + o.id.slice(1), instructions: "", servers: [], cwd: "/w", allowedTools: [], canDelegate: false, ...o,
 });
 const msg = (o: Partial<ChatMessage> & { id: string }): ChatMessage => ({ at: "2026-11-30T12:00:00.000Z", from: "you", kind: "text", text: "", ...o });
+const chat = (o: Partial<Chat> & { id: string }): Chat => ({ name: o.id, running: 0, waiting: 0, ...o });
+const doc = (o: Partial<KnowledgeDoc> & { id: string; name: string }): KnowledgeDoc => ({ size: 2048, at: "2026-12-01T10:00:00.000Z", usedBy: [], ...o });
+const tab = (id: string) => screen.getByRole("tab", { name: new RegExp(`^#${id}`) });
+const sent = (st: ReturnType<typeof installFakeApi>) => st.calls.filter((c) => c.path === "/api/chat" && c.method === "POST").map((c) => c.body);
 const card = (text: string) => screen.getByText(text).closest("li")!;
 const agentCard = (id: string) => screen.getByText(`@${id}`, { selector: ".agent span.mono" }).closest("li")!;
 
@@ -135,7 +142,7 @@ describe("Team", () => {
     await user.click(screen.getByText("@bo", { selector: "button" }));
     expect(box.value).toBe("@ana hi @bo ");
     await user.type(box, "{Enter}");
-    expect(st.calls.find((c) => c.path === "/api/chat" && c.method === "POST")!.body).toEqual({ text: "@ana hi @bo " });
+    expect(st.calls.find((c) => c.path === "/api/chat" && c.method === "POST")!.body).toEqual({ text: "@ana hi @bo ", chat: "team" });
     expect(box.value).toBe("");
 
     await user.type(box, "just chatting{Shift>}{Enter}{/Shift}more");
@@ -152,8 +159,11 @@ describe("Team", () => {
     st.fail["POST /api/chat"] = { status: 500, body: "down" };
     const { user } = renderWithToasts(<Team />);
     expect(await screen.findByText("Couldn't load the chat")).toBeTruthy();
-    expect(screen.getByText("Loading the team…")).toBeTruthy();
-    void user;
+    // the rest of the page is there; only the thread still waits
+    expect(await screen.findByText("Loading…")).toBeTruthy();
+    expect(screen.queryByText("Nothing here yet.")).toBeNull();
+    await user.type(screen.getByLabelText("Message"), "hello{Enter}");
+    expect(await screen.findByText("Couldn't send")).toBeTruthy();
   });
 
   it("sends without a stream when the browser has no EventSource", async () => {
@@ -209,19 +219,223 @@ describe("Team", () => {
     expect(screen.getByText("@bo stays")).toBeTruthy();
   });
 
-  it("starts a new chat after you confirm", async () => {
-    const st = installFakeApi({ agents: [agent({ id: "ana", sessionId: "s" })], chat: [msg({ id: "1", text: "old talk" })] });
+  it("starts another chat next to #team and keeps each one's messages apart", async () => {
+    const st = installFakeApi({ agents: [agent({ id: "ana" })], chat: [msg({ id: "1", text: "in team" })] });
+    const { user } = renderWithToasts(<Team />);
+    await screen.findByText("in team");
+    expect(tab("team").getAttribute("aria-selected")).toBe("true");
+
+    // changing your mind leaves everything as it was
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByLabelText("Name of the new chat")).toBeNull();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.type(screen.getByLabelText("Name of the new chat"), "Research{Enter}");
+    expect(await screen.findByText("#research starts empty. Agents remember each chat on its own.")).toBeTruthy();
+    await waitFor(() => expect(tab("research").getAttribute("aria-selected")).toBe("true"));
+    expect(await screen.findByText("Nothing here yet.")).toBeTruthy();
+    expect(screen.queryByText("in team")).toBeNull();
+    expect(screen.getByRole("region", { name: "#research" })).toBeTruthy();
+
+    const box = screen.getByLabelText("Message") as HTMLTextAreaElement;
+    expect(box.placeholder).toContain("Message #research");
+    await user.type(box, "@ana dig{Enter}");
+    expect(sent(st).at(-1)).toEqual({ text: "@ana dig", chat: "research" });
+    // The stream carries every chat: only this one's messages show here
+    FakeStream.last!.emit(msg({ id: "9", chat: "research", from: "ana", text: "found it" }));
+    FakeStream.last!.emit(msg({ id: "10", text: "team only" }));
+    expect(screen.getByText("found it")).toBeTruthy();
+    expect(screen.queryByText("team only")).toBeNull();
+
+    await user.click(tab("team"));
+    expect(await screen.findByText("in team")).toBeTruthy();
+    expect(screen.queryByText("found it")).toBeNull();
+
+    // a name that's taken is refused, and the form stays for another try
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    await user.type(screen.getByLabelText("Name of the new chat"), "research{Enter}");
+    expect(await screen.findByText("There's already a chat called #research")).toBeTruthy();
+    expect(screen.getByLabelText("Name of the new chat")).toBeTruthy();
+  });
+
+  it("shows on a chat's tab that something runs or waits there, and follows chats made or deleted elsewhere", async () => {
+    const st = installFakeApi({ chats: [chat({ id: "team" }), chat({ id: "research", name: "Research", running: 1 })] });
+    const { user } = renderWithToasts(<Team />);
+    expect(within(await screen.findByRole("tab", { name: /^#research/ })).getByLabelText("working")).toBeTruthy();
+
+    // a request arrives in the other chat: its tab now asks for you
+    st.chats[1] = { ...st.chats[1], waiting: 2 };
+    FakeStream.last!.emit(msg({ id: "a1", chat: "research", kind: "approval", status: "pending", from: "ana", tool: "Bash" }));
+    expect(await within(tab("research")).findByLabelText("2 waiting for you")).toBeTruthy();
+    expect(screen.queryByText("Wants to use")).toBeNull(); // the card itself is in #research
+
+    await user.click(tab("research"));
+    await waitFor(() => expect(tab("research").getAttribute("aria-selected")).toBe("true"));
+    // deleted in another window while you look at it: back to #team
+    st.chats = [st.chats[0]];
+    FakeStream.last!.chats();
+    await waitFor(() => expect(screen.queryByRole("tab", { name: /^#research/ })).toBeNull());
+    expect(tab("team").getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("clears a chat after you confirm, and deletes one you made, never #team", async () => {
+    const st = installFakeApi({
+      agents: [agent({ id: "ana", sessionId: "s" })],
+      chats: [chat({ id: "team" }), chat({ id: "research" })],
+      chat: [msg({ id: "1", text: "old talk" }), msg({ id: "2", chat: "research", text: "research talk" })],
+    });
     const { user } = renderWithToasts(<Team />);
     await screen.findByText("old talk");
-    await user.click(screen.getByRole("button", { name: "New chat" }));
-    await user.click(screen.getByText("Clear #team and memories"));
-    expect(await screen.findByText("Agents start without memory of the old one.")).toBeTruthy();
-    expect(st.chat).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Delete #team" })).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Clear #team" }));
+    await user.click(screen.getByText("Clear #team and its memories"));
+    expect(await screen.findByText("Agents start #team without memory of it.")).toBeTruthy();
+    expect(st.chat.map((m) => m.id)).toEqual(["2"]);
     expect(st.agents[0].sessionId).toBeUndefined();
-    st.fail["POST /api/chat/new"] = { status: 500, body: "nope" };
-    await user.click(screen.getByRole("button", { name: "New chat" }));
-    await user.click(screen.getByText("Clear #team and memories"));
-    expect(await screen.findByText("Couldn't start a new chat")).toBeTruthy();
+    // the server says which chat was emptied: another chat's reset doesn't touch this thread
+    const reads = () => st.calls.filter((c) => c.method === "GET" && c.path === "/api/chat").length;
+    const before = reads();
+    FakeStream.last!.reset("research");
+    expect(reads()).toBe(before);
+    FakeStream.last!.reset("team");
+    await waitFor(() => expect(screen.queryByText("old talk")).toBeNull());
+
+    st.fail["POST /api/chat/clear"] = { status: 500, body: "nope" };
+    await user.click(screen.getByRole("button", { name: "Clear #team" }));
+    await user.click(screen.getByText("Clear #team and its memories"));
+    expect(await screen.findByText("Couldn't clear the chat")).toBeTruthy();
+
+    await user.click(tab("research"));
+    await screen.findByText("research talk");
+    await user.click(screen.getByRole("button", { name: "Delete #research" }));
+    await user.click(screen.getByText("Delete #research"));
+    expect(await screen.findByText("Chat deleted")).toBeTruthy();
+    await waitFor(() => expect(tab("team").getAttribute("aria-selected")).toBe("true"));
+    expect(st.chats.map((c) => c.id)).toEqual(["team"]);
+    expect(st.chat).toEqual([]);
+  });
+
+  it("attaches files to a message: picked or pasted, shown before sending, and linked afterwards", async () => {
+    const st = installFakeApi({ agents: [agent({ id: "ana" })] });
+    const { user } = renderWithToasts(<Team />);
+    const box = await screen.findByLabelText("Message");
+    const send = screen.getByText("Send") as HTMLButtonElement;
+    await user.click(screen.getByRole("button", { name: "Attach" })); // opens the browser's file picker
+
+    // while a file is on its way, nothing can be sent
+    let arrived!: () => void;
+    st.delay["POST /api/chat/files"] = new Promise<void>((r) => (arrived = r));
+    await user.upload(screen.getByLabelText("Attach files"), [new File(["%PDF-1.7"], "Plan.pdf"), new File(["PK"], "Brief.docx")]);
+    expect(await screen.findByText("Uploading…")).toBeTruthy();
+    expect(send.disabled).toBe(true);
+    await user.type(box, "{Enter}");
+    expect(sent(st)).toHaveLength(0);
+    arrived();
+    delete st.delay["POST /api/chat/files"];
+    const waiting = await screen.findByRole("list", { name: "Attached files" });
+    await waitFor(() => expect(within(waiting).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Plan.pdf1 KB×", "Brief.docx1 KB×"]));
+    expect(st.calls.filter((c) => c.path === "/api/chat/files").map((c) => c.query)).toEqual(["?name=Plan.pdf", "?name=Brief.docx"]);
+    expect(send.disabled).toBe(false); // files alone are a message
+
+    // a pasted screenshot is attached too; pasted text is just text
+    fireEvent.paste(box, { clipboardData: { files: [new File(["x"], "image.png")] } });
+    expect(await within(waiting).findByText("image.png")).toBeTruthy();
+    fireEvent.paste(box, { clipboardData: { files: [] } });
+    expect(st.attached).toHaveLength(3);
+
+    await user.click(screen.getByRole("button", { name: "Remove Brief.docx" }));
+    await user.type(box, "@ana read this{Enter}");
+    expect(sent(st).at(-1)).toEqual({ text: "@ana read this", chat: "team", files: ["f1", "f3"] });
+    await waitFor(() => expect(screen.queryByRole("list", { name: "Attached files" })).toBeNull());
+
+    // the message that comes back links each file, as a download
+    FakeStream.last!.emit(st.chat.at(-1)!);
+    const link = screen.getByRole("link", { name: "Plan.pdf" });
+    expect([link.getAttribute("href"), link.getAttribute("download")]).toEqual(["/api/chat/files/f1", "Plan.pdf"]);
+    expect(screen.queryByRole("button", { name: "Remove Plan.pdf" })).toBeNull();
+    // a message that is only files has no empty line of text
+    FakeStream.last!.emit(msg({ id: "only", attachments: [{ id: "f9", name: "shot.png", size: 3 * 1024 * 1024 }] }));
+    expect(card("shot.png").querySelector(".msg-text")).toBeNull();
+    expect(within(card("shot.png")).getByText("3.0 MB")).toBeTruthy();
+
+    st.fail["POST /api/chat/files"] = { status: 415, body: '{"error":".exe files can\'t be added here."}' };
+    // (the browser's picker only offers the kinds that can be attached; the server checks again)
+    fireEvent.change(screen.getByLabelText("Attach files"), { target: { files: [new File(["MZ"], "tool.exe")] } });
+    expect(await screen.findByText("Couldn't attach tool.exe")).toBeTruthy();
+    expect(document.querySelector(".composer .attachments")).toBeNull(); // nothing waits to be sent
+  });
+
+  it("ticks documents on a new agent and has Claude draft what it does from them", async () => {
+    const st = installFakeApi({ knowledge: [doc({ id: "k1", name: "Handbook.pdf" }), doc({ id: "k2", name: "Tone.docx" })] });
+    const { user } = renderWithToasts(<Team />);
+    await user.click(await screen.findByText("New agent"));
+    const draft = screen.getByRole("button", { name: /Write “What it does” from them/ }) as HTMLButtonElement;
+    expect(draft.disabled).toBe(true); // nothing ticked yet
+    await user.type(screen.getByPlaceholderText("Researcher"), "Support");
+    await user.click(screen.getByRole("checkbox", { name: "Handbook.pdf" }));
+    await user.click(screen.getByRole("checkbox", { name: "Tone.docx" }));
+    await user.click(draft);
+    expect(await screen.findByText("From 2 documents, for $0.03. Read it over before you save.")).toBeTruthy();
+    const role = screen.getByPlaceholderText(/You research/) as HTMLTextAreaElement;
+    expect(role.value).toBe("You work from 2 document(s).");
+    expect(st.calls.find((c) => c.path === "/api/agents/draft")!.body).toEqual({ name: "Support", instructions: "", knowledge: ["k1", "k2"] });
+
+    await user.click(screen.getByRole("checkbox", { name: "Tone.docx" }));
+    await user.click(draft);
+    expect(await screen.findByText("From 1 document, for $0.03. Read it over before you save.")).toBeTruthy();
+    st.fail["POST /api/agents/draft"] = { status: 502, body: '{"error":"Claude isn\'t signed in"}' };
+    await user.click(draft);
+    expect(await screen.findByText("Couldn't write the draft")).toBeTruthy();
+    expect(role.value).toBe("You work from 1 document(s)."); // the last draft stays
+
+    await user.click(screen.getByText("Create agent"));
+    expect(await screen.findByText("Agent created")).toBeTruthy();
+    expect(st.calls.find((c) => c.path === "/api/agents" && c.method === "POST")!.body).toMatchObject({ name: "Support", knowledge: ["k1"] });
+    expect(await screen.findByText("Reads: Handbook.pdf")).toBeTruthy();
+  });
+
+  it("edits an agent: what it does, its documents and its caps", async () => {
+    const st = installFakeApi({
+      agents: [agent({ id: "ana", instructions: "Helps", knowledge: ["k1"], servers: ["fetch"], canDelegate: true, ownBranch: false, budget: { taskUsd: 1 } }), agent({ id: "bo" })],
+      knowledge: [doc({ id: "k1", name: "Handbook.pdf" }), doc({ id: "k2", name: "Tone.docx" })],
+    });
+    const { user } = renderWithToasts(<Team />);
+    await user.click(await screen.findByRole("button", { name: "Edit @ana" }));
+    const form = within(screen.getByRole("form", { name: "Change @ana" }));
+    expect(screen.queryByText("New agent")).toBeNull();
+    expect((form.getByPlaceholderText("Researcher") as HTMLInputElement).value).toBe("Ana");
+    expect(form.getByText("@ana", { selector: "small .mono" })).toBeTruthy();
+    expect((form.getByRole("checkbox", { name: "Handbook.pdf" }) as HTMLInputElement).checked).toBe(true);
+    expect((form.getByRole("checkbox", { name: "Work on its own branch" }) as HTMLInputElement).checked).toBe(false);
+
+    const role = form.getByPlaceholderText(/You research/);
+    await user.clear(role);
+    await user.type(role, "Answers customers");
+    await user.click(form.getByRole("checkbox", { name: "Tone.docx" }));
+    await user.click(form.getByText("Save changes"));
+    expect(await screen.findByText("Agent saved")).toBeTruthy();
+    expect(st.calls.find((c) => c.path === "/api/agents/ana" && c.method === "PUT")!.body).toEqual({
+      name: "Ana", instructions: "Answers customers", cwd: "/w", servers: ["fetch"], canDelegate: true, ownBranch: false, knowledge: ["k1", "k2"], budget: { taskUsd: 1 },
+    });
+    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+    expect(await screen.findByText("Reads: Handbook.pdf, Tone.docx")).toBeTruthy();
+
+    // no caps and no documents left: both are cleared, not kept
+    await user.click(screen.getByRole("button", { name: "Edit @bo" }));
+    await user.click(screen.getByText("Save changes"));
+    await waitFor(() => expect(st.calls.find((c) => c.path === "/api/agents/bo" && c.method === "PUT")!.body).toMatchObject({ knowledge: [], budget: null }));
+
+    await waitFor(() => expect(screen.queryByRole("form")).toBeNull());
+    await user.click(screen.getByRole("button", { name: "Edit @ana" }));
+    st.fail["PUT /api/agents/ana"] = { status: 500, body: "nope" };
+    await user.click(screen.getByText("Save changes"));
+    expect(await screen.findByText("Couldn't save the agent")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.getByText("New agent")).toBeTruthy();
   });
 
   it("autocompletes @mentions with the keyboard and the mouse", async () => {

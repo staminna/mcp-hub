@@ -11,6 +11,7 @@ import { Xray } from "./pages/Xray.tsx";
 import { MarkdownBrowser } from "./pages/MarkdownBrowser.tsx";
 import { Secrets } from "./pages/Secrets.tsx";
 import { Team } from "./pages/Team.tsx";
+import { Knowledge } from "./pages/Knowledge.tsx";
 import { GitHub } from "./pages/GitHub.tsx";
 import { Costs } from "./pages/Costs.tsx";
 import { People } from "./pages/People.tsx";
@@ -20,6 +21,7 @@ import { useTheme } from "./theme.ts";
 
 const NAV: ({ view: Route["view"]; label: string; hash: string; also?: Route["view"][] } | null)[] = [
   { view: "team", label: "Team", hash: "#/team" },
+  { view: "knowledge", label: "Knowledge", hash: "#/knowledge" },
   { view: "github", label: "GitHub", hash: "#/github" },
   { view: "costs", label: "Costs", hash: "#/costs" },
   null,
@@ -54,6 +56,7 @@ function Page({ route }: { route: Route }) {
     case "memories": return <MarkdownBrowser key="memories" kind="memories" />;
     case "secrets": return <Secrets />;
     case "team": return <Team />;
+    case "knowledge": return <Knowledge />;
     case "costs": return <Costs />;
     case "people": return <People />;
     case "github": return <GitHub key={route.repo ?? ""} repo={route.repo} />;

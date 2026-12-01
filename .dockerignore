@@ -3,6 +3,7 @@
 mcp-hub.json
 agents.json
 chat/
+knowledge/
 workspaces/
 worktrees/
 usage/

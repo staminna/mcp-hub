@@ -115,6 +115,8 @@ export interface SkillRepo {
   repo: string; // "owner/name"
   label: string;
   description: string;
+  /** Added by the user from a URL, so it can be removed again. */
+  custom?: boolean;
 }
 
 export interface RepoSkill {

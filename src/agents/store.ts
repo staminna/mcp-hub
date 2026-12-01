@@ -2,6 +2,7 @@ import { readFile, writeFile, mkdir } from "fs/promises";
 import { existsSync } from "fs";
 import { join } from "path";
 import { HUB_HOME } from "../config/defaults.js";
+import { DEFAULT_CHAT } from "./chat.js";
 
 /** A dedicated agent: Claude with its own instructions, folder and a chosen set of hub servers. */
 export interface Agent {
@@ -16,12 +17,16 @@ export interface Agent {
   allowedTools: string[];
   /** Whether it may hand tasks to other agents. */
   canDelegate: boolean;
-  /** Claude session it resumes, so it remembers the channel. */
+  /** Knowledge base documents (their ids) it may read. */
+  knowledge?: string[];
+  /** Claude session it resumes in #team, so it remembers the chat. */
   sessionId?: string;
   /** The folder that session ran in: Claude only finds a session again from the same folder. */
   sessionDir?: string;
   /** The session's running cost as last reported; a resumed session's total includes earlier tasks. */
   sessionCostUsd?: number;
+  /** The same three for every other chat, by chat id: it remembers each chat on its own. */
+  sessions?: Record<string, Session>;
   /** In a git repo, work in its own worktree on branch meshora/<id> (default), never in your checkout. */
   ownBranch?: boolean;
   /** Spending caps in USD; LIMITS has the defaults. */
@@ -29,6 +34,13 @@ export interface Agent {
   /** Tokens and cost of its tasks so far, and how full its memory (context) was after the last one. */
   usage?: Usage;
 }
+
+/** A Claude session: its id, the folder it ran in and what it has cost so far. */
+export interface Session { id?: string; dir?: string; costUsd?: number }
+
+/** The session an agent resumes in a chat. #team's is in the agent's own fields, where it has always been. */
+export const sessionOf = (a: Agent, chat: string): Session =>
+  chat === DEFAULT_CHAT ? { id: a.sessionId, dir: a.sessionDir, costUsd: a.sessionCostUsd } : a.sessions?.[chat] ?? {};
 
 export interface Budget {
   /** A task stops when it has cost this much. */
@@ -49,7 +61,7 @@ export interface Usage {
   dayCostUsd?: number;
 }
 
-export type NewAgent = Partial<Omit<Agent, "id" | "sessionId" | "sessionDir" | "sessionCostUsd" | "usage">> & { name: string };
+export type NewAgent = Partial<Omit<Agent, "id" | "sessionId" | "sessionDir" | "sessionCostUsd" | "sessions" | "usage">> & { name: string };
 
 /** Today as YYYY-MM-DD in local time. */
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -107,12 +119,17 @@ export async function createAgent(input: NewAgent): Promise<Agent> {
     canDelegate: input.canDelegate === true,
     ownBranch: input.ownBranch !== false,
     ...(budgetOf(input.budget) ? { budget: budgetOf(input.budget) } : {}),
+    ...(strings(input.knowledge).length ? { knowledge: strings(input.knowledge) } : {}),
   };
   await saveAgents([...agents, agent]);
   return agent;
 }
 
-export async function updateAgent(id: string, patch: Partial<Agent> & { resetMemory?: boolean }): Promise<Agent> {
+/**
+ * Change an agent. `session` saves the Claude session of one chat; `resetMemory` forgets
+ * every chat (true) or one (its id).
+ */
+export async function updateAgent(id: string, patch: Partial<Agent> & { resetMemory?: boolean | string; session?: Session & { chat: string } }): Promise<Agent> {
   const agents = await loadAgents();
   const agent = agents.find((a) => a.id === id);
   if (!agent) throw new Error(`No agent @${id}`);
@@ -128,15 +145,33 @@ export async function updateAgent(id: string, patch: Partial<Agent> & { resetMem
     if (b) agent.budget = b;
     else delete agent.budget;
   }
+  if (patch.knowledge !== undefined) {
+    if (strings(patch.knowledge).length) agent.knowledge = strings(patch.knowledge);
+    else delete agent.knowledge;
+  }
+  // One chat's session: #team's goes in the agent's own fields, any other chat's under its id
+  if (patch.session) {
+    const { chat, id: session, dir, costUsd } = patch.session;
+    if (chat === DEFAULT_CHAT) {
+      patch = { ...patch, sessionId: session, sessionDir: dir, sessionCostUsd: costUsd };
+    } else {
+      const was = agent.sessions?.[chat] ?? {};
+      const cost = costUsd ?? was.costUsd;
+      agent.sessions = { ...agent.sessions, [chat]: { id: session ?? was.id, dir: dir ?? was.dir, ...(cost !== undefined ? { costUsd: cost } : {}) } };
+    }
+  }
   if (patch.sessionId !== undefined) agent.sessionId = patch.sessionId || undefined;
   if (patch.sessionDir !== undefined) agent.sessionDir = patch.sessionDir || undefined;
   if (typeof patch.sessionCostUsd === "number") agent.sessionCostUsd = patch.sessionCostUsd;
-  if (patch.resetMemory) {
+  const forget = patch.resetMemory;
+  if (forget === true || forget === DEFAULT_CHAT) {
     delete agent.sessionId;
     delete agent.sessionDir;
     delete agent.sessionCostUsd;
-    if (agent.usage) agent.usage.context = 0;
   }
+  if (forget === true) delete agent.sessions;
+  else if (forget && agent.sessions) delete agent.sessions[forget];
+  if (forget && agent.usage) agent.usage.context = 0;
   await saveAgents(agents);
   return agent;
 }

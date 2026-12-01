@@ -24,6 +24,9 @@ export function FindSkills() {
   const [filter, setFilter] = useState("");
   const [installing, setInstalling] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [url, setUrl] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [importing, setImporting] = useState(false);
 
   const current = picked ?? repos.data?.[0]?.repo;
 
@@ -54,6 +57,56 @@ export function FindSkills() {
     }
   };
 
+  // Check the repo on GitHub, add it as a tab and open it
+  const addRepo = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!url.trim()) return;
+    setAdding(true);
+    try {
+      const added = await api.addSkillRepo(url);
+      repos.setData((list) => [...(list ?? []), added]);
+      setUrl("");
+      setPicked(added.repo); setFilter(""); setPage(1);
+      toast.success("Repo added", `${added.repo} is now on the list`);
+    } catch (err) {
+      toast.error("Couldn't add the repo", (err as Error).message);
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  // Install the one skill a link points at; its repo becomes a tab if it wasn't one
+  const importFromLink = async () => {
+    setImporting(true);
+    try {
+      const done = await api.importSkill(url);
+      setUrl("");
+      toast.success("Skill imported", `${done.id}: ${done.files} files in ${done.path}`);
+      await repos.reload();
+      // Show it, marked as installed, in its repo's tab
+      setPicked(done.repo); setFilter(done.id); setPage(1);
+      load(done.repo);
+    } catch (err) {
+      toast.error("Couldn't import the skill", (err as Error).message);
+      // Its repo may have joined the list all the same
+      void repos.reload();
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const removeRepo = async (repo: string) => {
+    if (!window.confirm(`Take ${repo} off the list? Skills you installed from it stay in ~/.claude/skills.`)) return;
+    try {
+      await api.removeSkillRepo(repo);
+      repos.setData((list) => (list ?? []).filter((r) => r.repo !== repo));
+      setPicked(null); setFilter(""); setPage(1);
+      toast.success("Repo removed", repo);
+    } catch (err) {
+      toast.error("Couldn't remove the repo", (err as Error).message);
+    }
+  };
+
   if (!repos.data) return <Loading label="Loading…" />;
 
   const repo = repos.data.find((r) => r.repo === current);
@@ -69,6 +122,13 @@ export function FindSkills() {
     <div className="page page-wide">
       <PageHeader title="Find skills"
         subtitle="Skills from public GitHub repos. Install copies a skill's folder into ~/.claude/skills and never replaces one you already have. A skill can bring scripts, so read it before you use it." />
+      <form className="row search" onSubmit={addRepo}>
+        <input type="url" placeholder="A GitHub link: a repo to add, or one skill's folder to import" value={url} onChange={(e) => setUrl(e.target.value)}
+          aria-label="GitHub address of a repo or a skill" disabled={adding || importing} />
+        <button type="submit" className="btn btn-ghost" disabled={adding || importing || !url.trim()}>{adding && <Spinner />} Add repo</button>
+        <button type="button" className="btn btn-primary" disabled={adding || importing || !url.trim()} onClick={importFromLink}
+          title="Installs the skill the link points at, e.g. github.com/owner/name/tree/main/skills/pdf">{importing && <Spinner />} Import skill</button>
+      </form>
       <div className="tabs" role="tablist">
         {repos.data.map((r) => (
           <button key={r.repo} role="tab" aria-selected={r.repo === current} className={`tab${r.repo === current ? " active" : ""}`}
@@ -81,6 +141,7 @@ export function FindSkills() {
       {repo && (
         <p className="muted repo-line">
           {repo.description} <a href={`https://github.com/${repo.repo}`} target="_blank" rel="noreferrer">{repo.repo} on GitHub</a>
+          {repo.custom && <> · <button className="btn btn-ghost btn-sm" onClick={() => removeRepo(repo.repo)}>Remove from list</button></>}
         </p>
       )}
 

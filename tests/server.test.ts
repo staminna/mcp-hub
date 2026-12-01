@@ -7,7 +7,7 @@ import { localOnly } from "../src/server/guard.js";
 import { HUB_CONFIG_PATH, HUB_ENV_PATH } from "../src/config/defaults.js";
 import { saveConfig, loadConfig } from "../src/config/store.js";
 import { getAdapter } from "../src/targets/registry.js";
-import { skillRepoCache } from "../src/content/skillRepos.js";
+import { CUSTOM_REPOS_PATH, skillRepoCache } from "../src/content/skillRepos.js";
 import { server, config, write, read, readJson, remove, home } from "./helpers.js";
 
 let srv: Server;
@@ -332,6 +332,39 @@ describe("skill repos API", () => {
     expect(again.status).toBe(409);
     const other = await api("POST", "/api/skill-repos/install", { repo: "evil/repo", id: "demo" });
     expect([other.status, other.json.error]).toEqual([400, "Unknown skills repo: evil/repo"]);
+  });
+
+  it("adds a repo from a URL and removes it again", async () => {
+    remove(CUSTOM_REPOS_PATH);
+    const inner = github;
+    github = (url) => url === "https://api.github.com/repos/acme/tools"
+      ? new Response(JSON.stringify({ full_name: "acme/tools", description: "Tools" })) : inner(url);
+    const missing = await api("POST", "/api/skill-repos", {});
+    expect([missing.status, missing.json.error]).toEqual([400, "url required"]);
+    const elsewhere = await api("POST", "/api/skill-repos", { url: "https://gitlab.com/acme/tools" });
+    expect(elsewhere.status).toBe(400);
+
+    const added = await api("POST", "/api/skill-repos", { url: "https://github.com/acme/tools" });
+    expect([added.status, added.json]).toEqual([201, { repo: "acme/tools", label: "tools", description: "Tools", custom: true }]);
+    expect((await api("GET", "/api/skill-repos")).json.at(-1).repo).toBe("acme/tools");
+    expect((await api("POST", "/api/skill-repos/install", { repo: "acme/tools", id: "demo" })).status).toBe(201);
+    expect((await api("POST", "/api/skill-repos", { url: "acme/tools" })).status).toBe(409);
+
+    expect((await api("DELETE", "/api/skill-repos?repo=anthropics%2Fskills")).status).toBe(400);
+    expect((await api("DELETE", "/api/skill-repos?repo=acme%2Ftools")).json).toEqual({ ok: true });
+    expect((await api("GET", "/api/skill-repos")).json.map((r: { repo: string }) => r.repo)).not.toContain("acme/tools");
+  });
+
+  it("imports the skill a GitHub link points at", async () => {
+    const missing = await api("POST", "/api/skill-repos/import", {});
+    expect([missing.status, missing.json.error]).toEqual([400, "url required"]);
+    const elsewhere = await api("POST", "/api/skill-repos/import", { url: "https://example.com/demo.zip" });
+    expect(elsewhere.status).toBe(400);
+    const wrong = await api("POST", "/api/skill-repos/import", { url: "https://github.com/anthropics/skills/tree/main/skills/nope" });
+    expect([wrong.status, wrong.json.error]).toEqual([404, "That link doesn't point at a skill's folder in anthropics/skills. anthropics/skills is on your list: pick the skill from its tab."]);
+    const done = await api("POST", "/api/skill-repos/import", { url: "https://github.com/anthropics/skills/tree/main/skills/demo" });
+    expect([done.status, done.json]).toEqual([201, { id: "demo", path: "~/.claude/skills/demo", files: 1, repo: "anthropics/skills", added: false }]);
+    expect(read(join(skillsDir, "demo", "SKILL.md"))).toBe("---\nname: Demo\n---\nhello");
   });
 
   it("can't be asked to install by another website", async () => {

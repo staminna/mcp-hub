@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { homedir } from "os";
 import { route } from "../route.js";
-import { SKILL_REPOS, SkillRepoError, listRepoSkills, installRepoSkill } from "../../content/skillRepos.js";
+import { SkillRepoError, addSkillRepo, allSkillRepos, importSkill, installRepoSkill, listRepoSkills, removeSkillRepo } from "../../content/skillRepos.js";
 
 const router = Router();
 
@@ -15,9 +15,21 @@ const answer = (fn: (req: Request, res: Response) => Promise<unknown>) => route(
 });
 
 // GET /api/skill-repos
-router.get("/", (_req, res) => {
-  res.json(SKILL_REPOS);
-});
+router.get("/", answer(async (_req, res) => {
+  res.json(await allSkillRepos());
+}));
+
+// POST /api/skill-repos  { url }: add a GitHub repo to the list
+router.post("/", answer(async (req, res) => {
+  if (typeof req.body.url !== "string") return res.status(400).json({ error: "url required" });
+  res.status(201).json(await addSkillRepo(req.body.url));
+}));
+
+// DELETE /api/skill-repos?repo=owner/name: take a repo you added off the list
+router.delete("/", answer(async (req, res) => {
+  await removeSkillRepo(String(req.query.repo ?? ""));
+  res.json({ ok: true });
+}));
 
 // GET /api/skill-repos/skills?repo=owner/name
 router.get("/skills", answer(async (req, res) => {
@@ -31,6 +43,13 @@ router.post("/install", answer(async (req, res) => {
     return res.status(400).json({ error: "repo and id required" });
   }
   const done = await installRepoSkill(repo, id);
+  res.status(201).json({ ...done, path: done.path.replace(homedir(), "~") });
+}));
+
+// POST /api/skill-repos/import  { url }: install the one skill a GitHub link points at
+router.post("/import", answer(async (req, res) => {
+  if (typeof req.body.url !== "string") return res.status(400).json({ error: "url required" });
+  const done = await importSkill(req.body.url);
   res.status(201).json({ ...done, path: done.path.replace(homedir(), "~") });
 }));
 

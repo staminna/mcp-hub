@@ -9,7 +9,7 @@ describe("router", () => {
     expect(matchRoute("")).toEqual({ view: "dashboard" });
     expect(matchRoute("#/")).toEqual({ view: "dashboard" });
     expect(matchRoute("#/server/a%20b")).toEqual({ view: "server", id: "a b" });
-    for (const v of ["add", "targets", "diff", "import", "discover", "find-skills", "skills", "memories", "secrets", "xray"]) {
+    for (const v of ["add", "targets", "diff", "import", "discover", "find-skills", "skills", "memories", "secrets", "xray", "team", "knowledge", "costs", "people"]) {
       expect(matchRoute(`#/${v}`)).toEqual({ view: v });
     }
     expect(matchRoute("#/nope")).toEqual({ view: "404" });

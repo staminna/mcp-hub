@@ -50,7 +50,7 @@ describe("GitHub", () => {
     const { user } = renderWithToasts(<GitHub />);
     expect(await screen.findByText("Login breaks")).toBeTruthy();
     expect(screen.queryByText("Old one")).toBeNull();
-    expect(within(screen.getByLabelText("Project")).getAllByRole("option")).toHaveLength(1);
+    expect(within(screen.getByLabelText("Your repositories")).getAllByRole("option")).toHaveLength(1);
     expect(screen.getByText("github.com/acme/app ↗")).toBeTruthy();
 
     await user.selectOptions(screen.getByLabelText("Show"), "closed");
@@ -169,12 +169,42 @@ describe("GitHub", () => {
     expect(await screen.findByText("Closed", { selector: ".toast-title" })).toBeTruthy();
   });
 
+  it("offers every repo of the account after the projects' own, and opens the one you pick", async () => {
+    installFakeApi({
+      ...connected, projects: [project("acme/app")],
+      myRepos: [{ fullName: "acme/app", private: false }, { fullName: "octo/secret", private: true }, { fullName: "octo/site", private: false }],
+    });
+    const { user } = renderWithToasts(<GitHub />);
+    const list = await screen.findByLabelText("Your repositories");
+    await waitFor(() => expect(within(list).getAllByRole("option")).toHaveLength(3));
+    expect(within(list).getByRole("group", { name: "Your projects" })).toBeTruthy();
+    expect(within(list).getByRole("group", { name: "On GitHub" })).toBeTruthy();
+    expect(within(list).getByText("octo/secret (private)")).toBeTruthy();
+    // the box you type in suggests the same repos
+    expect(document.querySelectorAll("#gh-repos option")).toHaveLength(3);
+    await user.selectOptions(list, "octo/site");
+    expect(window.location.hash).toBe("#/github/octo/site");
+  });
+
+  it("lets you pick one of your repos when no project has a remote, and says when GitHub won't list them", async () => {
+    installFakeApi({ ...connected, projects: [project()], myRepos: [{ fullName: "octo/site", private: false }] });
+    const first = renderWithToasts(<GitHub />);
+    expect(await screen.findByText(/Pick one of your repositories above/)).toBeTruthy();
+    expect(within(screen.getByLabelText("Your repositories")).getByText("Pick a repo")).toBeTruthy();
+    first.unmount();
+
+    installFakeApi({ ...connected, projects: [project("acme/app")], fail: { "GET /api/github/repos": { status: 403, body: '{"error":"GitHub: API rate limit exceeded"}' } } });
+    renderWithToasts(<GitHub />);
+    expect(await screen.findByText("Couldn't list your repositories", { selector: ".toast-title" })).toBeTruthy();
+    expect(within(screen.getByLabelText("Your repositories")).getAllByRole("option")).toHaveLength(1);
+  });
+
   it("switches repo from the list and says when a list is empty", async () => {
     installFakeApi({ ...connected, projects: [project("acme/app"), project("acme/web")] });
     const { user } = renderWithToasts(<GitHub repo="other/one" />);
     expect(await screen.findByText("Nothing open yet.")).toBeTruthy();
-    expect(within(screen.getByLabelText("Project")).getByText("Other repo")).toBeTruthy();
-    await user.selectOptions(screen.getByLabelText("Project"), "acme/web");
+    expect(within(screen.getByLabelText("Your repositories")).getByText("Other repo")).toBeTruthy();
+    await user.selectOptions(screen.getByLabelText("Your repositories"), "acme/web");
     expect(window.location.hash).toBe("#/github/acme/web");
     await user.selectOptions(screen.getByLabelText("Show"), "all");
     expect(await screen.findByText("Nothing here yet.")).toBeTruthy();

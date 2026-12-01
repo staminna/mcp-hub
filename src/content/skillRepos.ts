@@ -1,14 +1,17 @@
-import { lstat, mkdir, mkdtemp, rename, rm, writeFile } from "fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "fs/promises";
 import { dirname, join } from "path";
 import { parseMarkdown, skillDirs } from "./markdown.js";
+import { HUB_HOME } from "../config/defaults.js";
 import { type RepoSkill, type SkillRepo } from "../types.js";
 
 /**
  * Skills from public GitHub repos: list what a repo offers and copy one skill's
  * folder into the first skills folder (~/.claude/skills).
  *
- * - The repo list is fixed on purpose: install only ever downloads from these,
- *   never from an address the browser sends.
+ * - Install only ever downloads from a repo on the list: the built-in ones below plus
+ *   the ones the user added from a URL (kept in skill-repos.json), never from an
+ *   address sent along with the install. Importing one skill from a link puts the
+ *   link's repo on the list first, then installs the same way.
  * - Install never replaces a skill that's already there, and never runs what it copies.
  */
 export const SKILL_REPOS: SkillRepo[] = [
@@ -73,9 +76,100 @@ const rawUrl = (repo: string, path: string) =>
 
 const exists = (path: string) => lstat(path).then(() => true, () => false);
 
-function knownRepo(repo: string): string {
-  if (!SKILL_REPOS.some((r) => r.repo === repo)) throw new SkillRepoError(`Unknown skills repo: ${repo}`);
+/** Repos the user added from a URL, next to mcp-hub.json. */
+export const CUSTOM_REPOS_PATH = join(HUB_HOME, "skill-repos.json");
+
+const REPO_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
+
+async function loadCustomRepos(): Promise<SkillRepo[]> {
+  let saved: unknown;
+  try {
+    saved = JSON.parse(await readFile(CUSTOM_REPOS_PATH, "utf-8"));
+  } catch {
+    return []; // missing or unreadable: no added repos
+  }
+  const list = Array.isArray((saved as { repos?: unknown })?.repos) ? (saved as { repos: unknown[] }).repos : [];
+  // A hand-edited file can hold anything: keep only well-formed entries
+  return list.flatMap((r) => {
+    const { repo, label, description } = (r ?? {}) as Record<string, unknown>;
+    if (typeof repo !== "string" || !REPO_NAME.test(repo)) return [];
+    return [{ repo, label: typeof label === "string" && label ? label : repo.split("/")[1], description: typeof description === "string" ? description : "", custom: true }];
+  });
+}
+
+async function saveCustomRepos(repos: SkillRepo[]): Promise<void> {
+  await mkdir(dirname(CUSTOM_REPOS_PATH), { recursive: true });
+  const repoList = repos.map(({ repo, label, description }) => ({ repo, label, description }));
+  await writeFile(CUSTOM_REPOS_PATH, JSON.stringify({ repos: repoList }, null, 2) + "\n", "utf-8");
+}
+
+/** The built-in repos, then the ones the user added. */
+export async function allSkillRepos(): Promise<SkillRepo[]> {
+  return [...SKILL_REPOS, ...await loadCustomRepos()];
+}
+
+const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+async function knownRepo(repo: string): Promise<string> {
+  if (!(await allSkillRepos()).some((r) => r.repo === repo)) throw new SkillRepoError(`Unknown skills repo: ${repo}`);
   return repo;
+}
+
+/**
+ * "owner/name" from what the user pasted: https://github.com/owner/name, github.com/owner/name/tree/main/skills,
+ * git@github.com:owner/name.git or just owner/name. Only GitHub: that is where listing and install download from.
+ */
+export function parseRepoUrl(input: string): string {
+  let s = input.trim().replace(/^git@github\.com:/i, "github.com/");
+  s = s.replace(/^https?:\/\//i, "").replace(/^www\./i, "");
+  if (/^github\.com\//i.test(s)) s = s.slice("github.com/".length);
+  // GitHub owners have no dots, so a dot in the first part means another site
+  else if (s.split("/")[0].includes(".")) throw new SkillRepoError("Only GitHub repos can be added, like https://github.com/owner/name");
+  const [owner = "", name = ""] = s.split(/[/?#]/);
+  const repo = `${owner}/${name.replace(/\.git$/i, "")}`;
+  if (!REPO_NAME.test(repo) || repo.endsWith("/.") || repo.endsWith("/..")) {
+    throw new SkillRepoError(`That isn't a GitHub repo address. Paste one like https://github.com/owner/name`);
+  }
+  return repo;
+}
+
+/** Check a GitHub repo has skills, then add it to the list. */
+export async function addSkillRepo(url: string): Promise<SkillRepo> {
+  const asked = parseRepoUrl(url);
+  const existing = await allSkillRepos();
+  const dup = existing.find((r) => sameRepo(r.repo, asked));
+  if (dup) throw new SkillRepoError(`${dup.repo} is already on the list`, 409);
+
+  // GitHub's own spelling of the name, so tabs, links and the cache agree
+  const res = await github(`https://api.github.com/repos/${asked}`, asked).catch((err) => {
+    throw err instanceof SkillRepoError && err.message.includes("HTTP 404")
+      ? new SkillRepoError(`GitHub has no public repo called ${asked}`, 404)
+      : err;
+  });
+  const info = (await res.json()) as { full_name?: string; name?: string; description?: string | null };
+  const repo = typeof info.full_name === "string" && REPO_NAME.test(info.full_name) ? info.full_name : asked;
+  if (existing.some((r) => sameRepo(r.repo, repo))) throw new SkillRepoError(`${repo} is already on the list`, 409);
+
+  const { skills } = await loadListing(repo);
+  if (skills.length === 0) throw new SkillRepoError(`${repo} has no skills: no folder in it holds a SKILL.md`);
+
+  const added: SkillRepo = {
+    repo,
+    label: repo.split("/")[1],
+    description: (typeof info.description === "string" ? info.description.trim() : "") || `Added by you: ${skills.length} skills.`,
+    custom: true,
+  };
+  await saveCustomRepos([...await loadCustomRepos(), added]);
+  return added;
+}
+
+/** Take a repo the user added off the list. Skills already installed from it stay. */
+export async function removeSkillRepo(repo: string): Promise<void> {
+  if (SKILL_REPOS.some((r) => r.repo === repo)) throw new SkillRepoError(`${repo} is built in and can't be removed`);
+  const custom = await loadCustomRepos();
+  if (!custom.some((r) => r.repo === repo)) throw new SkillRepoError(`Unknown skills repo: ${repo}`, 404);
+  await saveCustomRepos(custom.filter((r) => r.repo !== repo));
+  skillRepoCache.delete(repo);
 }
 
 async function loadListing(repo: string): Promise<Listing> {
@@ -117,14 +211,14 @@ async function loadListing(repo: string): Promise<Listing> {
 }
 
 export async function listRepoSkills(repo: string): Promise<RepoSkill[]> {
-  const { skills } = await loadListing(knownRepo(repo));
+  const { skills } = await loadListing(await knownRepo(repo));
   const root = skillDirs()[0];
   return Promise.all(skills.map(async (s) => ({ ...s, installed: await exists(join(root, s.id)) })));
 }
 
-/** Copy one skill's folder from a known repo into the skills folder. */
+/** Copy one skill's folder from a repo on the list into the skills folder. */
 export async function installRepoSkill(repo: string, id: string): Promise<{ id: string; path: string; files: number }> {
-  const { tree, skills } = await loadListing(knownRepo(repo));
+  const { tree, skills } = await loadListing(await knownRepo(repo));
   const skill = skills.find((s) => s.id === id);
   if (!skill) throw new SkillRepoError(`${repo} has no skill called ${id}`);
 
@@ -167,4 +261,42 @@ export async function installRepoSkill(repo: string, id: string): Promise<{ id: 
     throw err;
   }
   return { id, path: dest, files: entries.length };
+}
+
+/**
+ * The folder a pasted link points at inside its repo: what follows /tree/ or /blob/, without
+ * a trailing SKILL.md. It still starts with the branch, and a branch name can hold slashes.
+ */
+function linkedPath(input: string): string[] {
+  const m = input.trim().split(/[?#]/)[0].match(/github\.com\/[^/]+\/[^/]+\/(?:tree|blob)\/(.+)$/i);
+  if (!m) return [];
+  const parts = m[1].split("/").filter(Boolean).map((part) => {
+    try { return decodeURIComponent(part); } catch { return part; }
+  });
+  if (parts.at(-1) === "SKILL.md") parts.pop();
+  return parts;
+}
+
+/**
+ * Install the one skill a GitHub link points at, e.g. github.com/owner/name/tree/main/skills/pdf.
+ * The link's repo joins the list first, exactly as "Add repo" would add it, so install keeps
+ * downloading only from repos on the list. A link to a repo with a single skill installs that one.
+ */
+export async function importSkill(url: string): Promise<{ id: string; path: string; files: number; repo: string; added: boolean }> {
+  const asked = parseRepoUrl(url);
+  const known = (await allSkillRepos()).find((r) => sameRepo(r.repo, asked));
+  const { repo } = known ?? await addSkillRepo(asked);
+  const { skills } = await loadListing(repo);
+
+  const path = linkedPath(url);
+  let skill = path.length === 0 && skills.length === 1 ? skills[0] : undefined;
+  // The branch comes before the folder and may itself be several parts: try each split
+  for (let i = 1; !skill && i < path.length; i++) skill = skills.find((s) => s.dir === path.slice(i).join("/"));
+  if (!skill) {
+    const listed = `${repo} is on your list${known ? "" : " now"}: pick the skill from its tab`;
+    throw new SkillRepoError(path.length === 0
+      ? `${repo} holds ${skills.length} skills. Paste the link to one skill's folder instead. ${listed}.`
+      : `That link doesn't point at a skill's folder in ${repo}. ${listed}.`, 404);
+  }
+  return { ...await installRepoSkill(repo, skill.id), repo, added: !known };
 }

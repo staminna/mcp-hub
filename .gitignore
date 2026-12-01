@@ -14,6 +14,8 @@ mcp-hub.json
 # Team chat: your agents, the #team history and the agents' work folders
 /agents.json
 /chat/
+# The knowledge base: documents you uploaded for your agents
+/knowledge/
 /workspaces/
 /worktrees/
 /usage/
@@ -28,3 +30,5 @@ coverage/
 # Downloads the browser saves into the project (e.g. the X-ray card)
 assets/
 /accounts.json
+# Skill repos you added from a URL on Find skills
+/skill-repos.json

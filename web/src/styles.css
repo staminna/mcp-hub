@@ -357,6 +357,7 @@ tr.off .jack.on { background: transparent; border-color: var(--accent-bright); b
 .xray-table tbody tr { transition: background-color var(--ease); }
 .xray-table tbody tr:hover { background: var(--hover); }
 .xray-table td { padding: 8px 14px; border-top: 1px solid var(--line); vertical-align: baseline; }
+.xray-table td.actions { text-align: right; white-space: nowrap; }
 .xray-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 .xray-table tr.unused td:first-child { color: var(--muted); }
 .xray-table td .tag { margin-left: 8px; }
@@ -458,6 +459,21 @@ tr.off .jack.on { background: transparent; border-color: var(--accent-bright); b
 .composer-foot { gap: 6px; }
 .chip { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; font-family: var(--mono); font-size: 12px; cursor: pointer; transition: border-color var(--ease), background-color var(--ease), color var(--ease); }
 .chip:hover { border-color: var(--accent-bright); background: var(--accent-soft); color: var(--accent); }
+/* Chats side by side: a tab each in the channel's head, wrapping when there are many */
+.channel-head { flex-wrap: wrap; row-gap: 8px; }
+.chat-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.chat-tab { display: inline-flex; align-items: center; gap: 6px; background: none; border: 1px solid transparent; color: var(--muted); font: 600 13.5px var(--sans); padding: 3px 10px; border-radius: 99px; cursor: pointer; transition: background-color var(--ease), color var(--ease), border-color var(--ease); }
+.chat-tab:hover { color: var(--text); background: var(--hover); }
+.chat-tab.active { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-bright); }
+.chat-tab .lamp-text { display: none; }
+/* Amber, as every warning is: something here waits for the person */
+.chat-badge { min-width: 18px; padding: 0 5px; border-radius: 99px; background: var(--amber); color: var(--bg); font: 700 11px/18px var(--sans); text-align: center; }
+.new-chat { gap: 6px; }
+.new-chat input { width: 190px; padding-block: 4px; }
+/* Files sent with a message, or waiting to go with the next one */
+.attachments { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.attachment { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; background: var(--raised); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 2px 8px; font-size: 12.5px; overflow-wrap: anywhere; }
+.composer .attachments { margin: 0; }
 .spacer { flex: 1; }
 @media (max-width: 1280px) { .team { grid-template-columns: 270px minmax(0, 1fr); } .proj { grid-column: 1 / -1; } }
 @media (max-width: 900px) { .team { grid-template-columns: 1fr; } .channel { height: 70vh; } }
