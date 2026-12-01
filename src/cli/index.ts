@@ -21,6 +21,15 @@ import {
   memoriesShowCommand,
 } from "./commands/content.js";
 
+/**
+ * `meshora` on its own, and `-help` typed by habit, both mean `--help`: the help on
+ * stdout and exit code 0, where commander would exit 1 or say "unknown option".
+ */
+export function helpArgs(argv: string[]): string[] {
+  const args = argv.map((a) => (a === "-help" ? "--help" : a));
+  return args.length > 2 ? args : [...args, "--help"];
+}
+
 export function createCLI(): Command {
   const program = new Command();
 

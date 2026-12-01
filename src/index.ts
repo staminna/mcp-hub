@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { createCLI } from "./cli/index.js";
+import { createCLI, helpArgs } from "./cli/index.js";
 
 const program = createCLI();
-program.parse();
+program.parse(helpArgs(process.argv));

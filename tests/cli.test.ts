@@ -17,7 +17,7 @@ vi.mock("../src/discovery/npm.js", () => ({ searchNpm: mocks.npm }));
 vi.mock("../src/discovery/official.js", () => ({ searchOfficialRegistry: mocks.official }));
 vi.mock("../src/discovery/process.js", () => ({ findRunningMcpProcesses: mocks.running }));
 
-import { createCLI } from "../src/cli/index.js";
+import { createCLI, helpArgs } from "../src/cli/index.js";
 import { HUB_CONFIG_PATH, HUB_ENV_PATH } from "../src/config/defaults.js";
 import { loadConfig, saveConfig } from "../src/config/store.js";
 import { getAdapter } from "../src/targets/registry.js";
@@ -391,5 +391,24 @@ describe("skills and memories", () => {
     expect(await cli("memories", "show", "fact.md", "--project", "-b")).toMatch(/\nB\n/);
     expect(await cli("memories", "show", "MEMORY")).toMatch(/- index/);
     expect(await cli("memories", "show", "nope")).toMatch(/Memory "nope" not found/);
+  });
+});
+
+describe("help", () => {
+  it("treats no command and -help as --help, which prints the help and exits 0", () => {
+    expect(helpArgs(["node", "meshora"])).toEqual(["node", "meshora", "--help"]);
+    expect(helpArgs(["node", "meshora", "-help"])).toEqual(["node", "meshora", "--help"]);
+    expect(helpArgs(["node", "meshora", "sync", "-help"])).toEqual(["node", "meshora", "sync", "--help"]);
+    expect(helpArgs(["node", "meshora", "list", "--json"])).toEqual(["node", "meshora", "list", "--json"]);
+
+    for (const args of [[], ["-help"]]) {
+      let out = "";
+      const program = createCLI().exitOverride().configureOutput({ writeOut: (s) => { out += s; } });
+      let exit: unknown;
+      try { program.parse(helpArgs(["node", "meshora", ...args])); } catch (e) { exit = e; }
+      expect(exit).toMatchObject({ code: "commander.helpDisplayed", exitCode: 0 });
+      expect(out).toMatch(/Usage: meshora \[options\] \[command\]/);
+      expect(out).toMatch(/sync \[options\]/);
+    }
   });
 });
