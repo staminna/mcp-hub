@@ -93,5 +93,17 @@
   "wait": 3000,
   "js": "[...document.querySelectorAll('button')].find(b=>b.textContent==='Make an invite').click();",
   "after": 1500
+ },
+ {
+  "name": "servers-night",
+  "hash": "/",
+  "wait": 5000,
+  "theme": "dark"
+ },
+ {
+  "name": "team-night",
+  "hash": "/team",
+  "wait": 5000,
+  "theme": "dark"
  }
 ]
